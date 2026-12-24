@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>窓の向こう</title>
+    <!-- 店先の奥の窓の向こうに重ねる、見本の世界の窓。額縁と、待つ間の絵は、店先の側にある -->
+    <style>
+      body { margin: 0; overflow: hidden; }
+      .kitsune-viewport { background: none !important; }
+      .kitsune-canvas { --kitsune-frame-width: 0px !important; }
+      .kitsune-frame { display: none; }
+      .waiting { opacity: 0 !important; }
+      .bubble { font-size: 13.5px !important; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

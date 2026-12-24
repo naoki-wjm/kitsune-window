@@ -1,5 +1,9 @@
 {
   "type": "png",
+  "standFirst": true,
+  "newestOnTop": true,
+  "onlyCast": true,
+  "talks": ["talks/talks.txt"],
   "characters": {
     "alice": {
       "base": "characters/alice/base.png",

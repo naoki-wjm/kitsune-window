@@ -3,31 +3,33 @@
  *
  * 共通インターフェース:
  *   slots, setCharacter(), setExpression(), setBase(), setLipSync(),
- *   getModel(), onFrame(), clear()
+ *   getModel(), onFrame(), clear(), destroy()
  *
- * キャラクター素材のパス解決:
- *   worlds/{world}/characters/ を優先し、なければ共有プール（characters/）にフォールバック
+ * destroy() は、描画・リスナー・タイマー・描画メモリを全部返す。読み込みの途中で呼んでもよい。
+ * signal が止まった後は、舞台を立てずに null を返す。
+ *
+ * 各ステージには、素材の住所を完成させた設定を渡す（places.js）
  */
 
-export async function createStage(containerEl, worldConfig, worldName) {
+export async function createStage(containerEl, worldConfig, places, signal) {
   const type = worldConfig?.type || 'live2d';
-
-  // キャラクターパスの解決（ワールド内 → 共有プール）
-  const resolved = worldName
-    ? await resolveCharacterPaths(worldConfig, worldName)
-    : worldConfig;
+  if (type === 'live2d') await loadCubismCore();
+  const resolved = await places.characters(worldConfig);
 
   switch (type) {
     case 'live2d': {
       const { createLive2DStage } = await import('./stage-live2d.js');
+      if (signal?.aborted) return null;
       return createLive2DStage(containerEl, resolved);
     }
     case 'vrm': {
       const { createVRMStage } = await import('./stage-vrm.js');
+      if (signal?.aborted) return null;
       return createVRMStage(containerEl, resolved);
     }
     case 'png': {
       const { createPNGStage } = await import('./stage-png.js');
+      if (signal?.aborted) return null;
       return createPNGStage(containerEl, resolved);
     }
     default:
@@ -35,132 +37,20 @@ export async function createStage(containerEl, worldConfig, worldName) {
   }
 }
 
-/**
- * キャラクターパスを解決する。
- *
- * デフォルト: ワールド内配置を前提とし、全パスに worlds/{world}/ をプレフィックス。
- * sharedCharacters: true の場合のみ HEAD リクエストでワールド内の存在を確認し、
- * なければ共有プール（characters/）にフォールバックする。
- *
- * キャラ定義に path フィールドがあれば各素材パスに自動プレフィックスする。
- */
-async function resolveCharacterPaths(worldConfig, worldName) {
-  const BASE = import.meta.env.BASE_URL || '/';
-  const resolved = JSON.parse(JSON.stringify(worldConfig));
-  const useSharedPool = resolved.sharedCharacters === true;
+let cubismCore = null;
 
-  for (const [id, def] of Object.entries(resolved.characters || {})) {
-    // path プレフィックスの展開
-    applyPathPrefix(def);
-
-    if (useSharedPool) {
-      // 共有キャラプール有効: HEAD リクエストでワールド内を確認
-      const primaryPath = def.model || def.base || getPrimaryPathFromBases(def);
-      if (!primaryPath) continue;
-
-      const worldLocalUrl = `${BASE}worlds/${worldName}/${primaryPath}`;
-      let useWorldLocal = false;
-      try {
-        const res = await fetch(worldLocalUrl, { method: 'HEAD' });
-        // SPA フォールバック対策: text/html が返ったら実ファイルではない
-        const ct = res.headers.get('content-type') || '';
-        useWorldLocal = res.ok && !ct.includes('text/html');
-      } catch {
-        // ネットワークエラー等 → 共有プールにフォールバック
-      }
-
-      if (useWorldLocal) {
-        const prefix = `worlds/${worldName}/`;
-        prefixAllPaths(def, prefix);
-      }
-    } else {
-      // デフォルト: ワールド内配置を前提
-      const prefix = `worlds/${worldName}/`;
-      prefixAllPaths(def, prefix);
-    }
-  }
-
-  return resolved;
-}
-
-/** キャラ定義の path フィールドを各素材パスに展開する */
-function applyPathPrefix(def) {
-  const p = def.path;
-  if (!p) return;
-  delete def.path;
-
-  if (def.bases) {
-    // 向き別モード: 各向きに再帰適用（向き側に独自の path がなければ親の path を使う）
-    for (const [dir, dirDef] of Object.entries(def.bases)) {
-      if (!dirDef.path) dirDef.path = p;
-      applyPathPrefix(dirDef);
-    }
-    return;
-  }
-
-  // 1枚モード / 単一向き
-  if (def.model) def.model = p + def.model;
-  if (def.base) def.base = p + def.base;
-  if (def.mouth) def.mouth = p + def.mouth;
-  if (def.blink) {
-    def.blink = def.blink.map(v => v ? p + v : v);
-  }
-  if (def.expressionBlink) {
-    for (const [expr, frames] of Object.entries(def.expressionBlink)) {
-      def.expressionBlink[expr] = frames.map(v => v ? p + v : v);
-    }
-  }
-  if (def.expressionMouth) {
-    for (const [expr, path] of Object.entries(def.expressionMouth)) {
-      def.expressionMouth[expr] = p + path;
-    }
-  }
-  if (def.expressions) {
-    for (const [expr, overlays] of Object.entries(def.expressions)) {
-      if (Array.isArray(overlays)) {
-        def.expressions[expr] = overlays.map(v => p + v);
-      }
-    }
-  }
-}
-
-/** bases 形式から主要パスを取得（HEAD確認用） */
-function getPrimaryPathFromBases(def) {
-  if (!def.bases) return null;
-  const first = Object.values(def.bases)[0];
-  return first?.base || null;
-}
-
-/** 全素材パスにプレフィックスを付与（ワールド内配置用） */
-function prefixAllPaths(def, prefix) {
-  if (def.model) def.model = prefix + def.model;
-  if (def.base) def.base = prefix + def.base;
-  if (def.mouth) def.mouth = prefix + def.mouth;
-  if (def.blink) {
-    def.blink = def.blink.map(v => v ? prefix + v : v);
-  }
-  if (def.expressionBlink) {
-    for (const [expr, frames] of Object.entries(def.expressionBlink)) {
-      def.expressionBlink[expr] = frames.map(v => v ? prefix + v : v);
-    }
-  }
-  if (def.expressionMouth) {
-    for (const [expr, path] of Object.entries(def.expressionMouth)) {
-      def.expressionMouth[expr] = prefix + path;
-    }
-  }
-  if (def.expressions) {
-    for (const [expr, overlays] of Object.entries(def.expressions)) {
-      // PNG用: 配列（画像パス）→ プレフィックス付与
-      // Live2D用: 文字列（SDK表情名）やオブジェクト（パラメータ定義）→ そのまま
-      if (Array.isArray(overlays)) {
-        def.expressions[expr] = overlays.map(v => prefix + v);
-      }
-    }
-  }
-  if (def.bases) {
-    for (const dirDef of Object.values(def.bases)) {
-      prefixAllPaths(dirDef, prefix);
-    }
-  }
+/** Live2D の心臓部。配布元から読む決まりなので、使う時に一度だけ取りに行く */
+function loadCubismCore() {
+  if (window.Live2DCubismCore) return Promise.resolve();
+  cubismCore ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js';
+    script.onload = resolve;
+    script.onerror = () => {
+      cubismCore = null; // 次に呼ばれた時に読み直す
+      reject(new Error('Cubism Core の読み込みに失敗しました'));
+    };
+    document.head.appendChild(script);
+  });
+  return cubismCore;
 }

@@ -8,7 +8,7 @@
       // ワールド別 PWA manifest — パース時に差し替え（iOS Safari 対応）
       (function() {
         var w = new URLSearchParams(location.search).get('world') || 'example';
-        document.write('<link rel="manifest" href="/manifest-' + w + '.json" />');
+        document.write('<link rel="manifest" href="manifest-' + w + '.json" />');
       })();
     </script>
     <link rel="icon" href="/icon-192.png" type="image/png" />

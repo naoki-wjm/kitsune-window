@@ -3,22 +3,21 @@
  *
  * 共通インターフェース:
  *   slots, setCharacter(), setExpression(), setBase(), setLipSync(),
- *   getModel(), onFrame(), clear()
+ *   getModel(), onFrame(), clear(), destroy()
  */
 
 import * as PIXI from 'pixi.js';
-import { Live2DModel } from 'pixi-live2d-display-lipsyncpatch/cubism4';
+import { Live2DFactory, Live2DModel } from 'pixi-live2d-display-lipsyncpatch/cubism4';
 
 window.PIXI = PIXI;
 
 const POSITIONS = ['left', 'center', 'right'];
 const FADE_DURATION = 1500; // ms
 
-// モデルのキャッシュ（同じキャラを再ロードしない）
-const modelCache = {};
-
 export async function createLive2DStage(containerEl, worldConfig) {
-  const BASE = import.meta.env.BASE_URL || '/';
+  // モデルのキャッシュ（同じキャラを再ロードしない）
+  const modelCache = {};
+  let closed = false;
 
   // worldConfig.characters からモデルパスと向き・表情・表示比率定義を構築
   const CHARACTER_MODELS = {};
@@ -26,7 +25,7 @@ export async function createLive2DStage(containerEl, worldConfig) {
   const CHARACTER_DISPLAY_RATIO = {};
   const CHARACTER_EXPRESSIONS = {};
   for (const [id, def] of Object.entries(worldConfig.characters || {})) {
-    CHARACTER_MODELS[id] = `${BASE}${def.model}`;
+    CHARACTER_MODELS[id] = def.model;
     if (def.directions) {
       CHARACTER_DIRECTIONS[id] = def.directions;
     }
@@ -128,6 +127,7 @@ export async function createLive2DStage(containerEl, worldConfig) {
       applyFilter(slot, from);
       const start = performance.now();
       const tick = () => {
+        if (closed) { resolve(); return; }
         const elapsed = performance.now() - start;
         const t = Math.min(elapsed / FADE_DURATION, 1);
         slot.fadeFilter.alpha = from + (to - from) * easeInOut(t);
@@ -179,13 +179,26 @@ export async function createLive2DStage(containerEl, worldConfig) {
       console.warn(`Unknown character: ${characterName}`);
       return null;
     }
-    const model = await Live2DModel.from(modelPath, {
-      autoHitTest: false,
-      autoFocus: false,
-      autoUpdate: true,
-    });
+    // Live2DModel.from() と同じ手順。失敗した時に、毎コマの更新から外せるよう手元に持つ
+    const options = { autoHitTest: false, autoFocus: false, autoUpdate: true };
+    const model = new Live2DModel(options);
+    try {
+      await Live2DFactory.setupLive2DModel(model, modelPath, options);
+    } catch (err) {
+      model.automator.destroy();
+      if (closed) return null;
+      throw err;
+    }
+    if (closed) { // 読んでいる間に閉じた
+      discard(model);
+      return null;
+    }
     modelCache[characterName] = model;
     return model;
+  }
+
+  function discard(model) {
+    model.destroy({ children: true, texture: true, baseTexture: true });
   }
 
   /** 正方形キャンバス用レイアウトパラメータ（縦横比分岐不要） */
@@ -323,6 +336,21 @@ export async function createLive2DStage(containerEl, worldConfig) {
     }
   });
 
+  function clear() {
+    for (const pos of POSITIONS) {
+      const slot = slots[pos];
+      if (slot.model) {
+        slot.modelContainer.visible = false;
+        removeFilter(slot);
+        slot.modelContainer.removeChild(slot.model);
+        slot.model = null;
+      }
+      slot.character = null;
+      slot.base = null;
+      slot.expression = null;
+    }
+  }
+
   return {
     slots,
 
@@ -339,6 +367,7 @@ export async function createLive2DStage(containerEl, worldConfig) {
             slot.modelContainer.visible = false;
           } else {
             await fadeSlot(slot, 1, 0);
+            if (closed) return;
             slot.modelContainer.visible = false;
           }
           removeFilter(slot);
@@ -360,7 +389,7 @@ export async function createLive2DStage(containerEl, worldConfig) {
         }
 
         const model = await loadModel(character);
-        if (!model) return;
+        if (!model || closed) return;
 
         for (const p of POSITIONS) {
           if (slots[p].model === model && p !== pos) {
@@ -396,6 +425,7 @@ export async function createLive2DStage(containerEl, worldConfig) {
         } else {
           slot.modelContainer.visible = true;
           await fadeSlot(slot, 0, 1);
+          if (closed) return;
           removeFilter(slot);
         }
       }
@@ -435,20 +465,18 @@ export async function createLive2DStage(containerEl, worldConfig) {
       return slots[pos]?.model || null;
     },
 
-    clear() {
-      for (const pos of POSITIONS) {
-        const slot = slots[pos];
-        if (slot.model) {
-          slot.modelContainer.visible = false;
-          removeFilter(slot);
-          slot.modelContainer.removeChild(slot.model);
-          slot.model = null;
-        }
-        slot.character = null;
-        slot.base = null;
-        slot.expression = null;
-      }
-    }
+    clear,
+
+    destroy() {
+      if (closed) return;
+      closed = true;
+      window.removeEventListener('resize', updateLayout);
+      for (const anim of Object.values(directionAnimations)) anim.cancelled = true;
+      clear();
+      for (const model of Object.values(modelCache)) discard(model);
+      pixiApp.destroy(true, { children: true, texture: true, baseTexture: true });
+      overlayEl.remove();
+    },
   };
 }
 

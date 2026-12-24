@@ -1,5 +1,8 @@
 {
   "type": "png",
+  "standFirst": true,
+  "newestOnTop": true,
+  "onlyCast": true,
   "frame": {
     "image": "frame.png",
     "tile": "tile.png",

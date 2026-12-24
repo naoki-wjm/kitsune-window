@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>指組狐の窓屋さん</title>
+    <link rel="icon" href="/icon-192.png" type="image/png" />
+  </head>
+  <body>
+    <header>
+      <h1><ruby>指組狐<rt>ゆびくみぎつね</rt></ruby>の<ruby>窓屋<rt>まどや</rt></ruby>さん</h1>
+      <p>あなたの子が立って喋る、小さな窓を作ります。落としたファイルはこのブラウザの中だけで使い、どこにも送りません。</p>
+      <p id="shop" hidden><a href="../mise/index.html">店先へ戻る</a> <span role="status"></span></p>
+    </header>
+
+    <main>
+      <div class="steps">
+        <section>
+          <h2>1. 子を立たせる</h2>
+          <div id="children"></div>
+          <div id="drop">
+            <p id="drop-title">ここに、VRM か立ち絵を落としてください。</p>
+            <label class="button">
+              ファイルを選ぶ
+              <input id="file" type="file" multiple />
+            </label>
+            <p id="mihon"><button id="mihon-start" class="plain" type="button">見本の三人から始める</button></p>
+            <p class="small">三人まで立てます。絵は PNG・WebP・JPEG で、背景が透けている物がきれいに立ちます。表情違いの絵は、何枚かまとめて落とせます。</p>
+          </div>
+          <p id="child-status" role="status"></p>
+        </section>
+
+        <section>
+          <h2>2. 台本を書く</h2>
+          <p id="script-empty">先に、子を一人立たせてください。</p>
+          <div id="script" hidden>
+            <div id="scenes"></div>
+            <p id="undo" role="status"></p>
+            <button id="add-scene" type="button">場面を足す</button>
+            <details class="fold">
+              <summary>文字の台本を使う</summary>
+              <p class="small">台本を、文字のまま書いたり、書き溜めた物を貼ったりできます。立ち絵の窓では、向きは全部「正面」になります。</p>
+              <label for="text">文字の台本</label>
+              <textarea id="text" rows="8" placeholder="【朝】&#10;中：名前：正面：通常：おはよう。" spellcheck="false"></textarea>
+              <div class="buttons">
+                <button id="text-out" class="plain" type="button">いまの台本を文字にする</button>
+                <button id="text-add" class="plain" type="button">読んで、後ろに足す</button>
+                <button id="text-replace" class="plain" type="button">読んで、入れ替える</button>
+              </div>
+              <p id="text-status" role="status"></p>
+              <ul id="text-errors"></ul>
+            </details>
+          </div>
+        </section>
+
+        <section>
+          <h2>3. 窓を飾る</h2>
+          <p>飾らなくても、そのまま書き出せます。</p>
+          <div id="room"></div>
+          <p id="room-status" role="status"></p>
+        </section>
+
+        <section>
+          <h2>4. 書き出す</h2>
+          <p>窓が一式入った zip が、一つできます。</p>
+          <ul>
+            <li>zip を開いて出てきた物を全部、自分のサイトなどネットの上に置くと、窓が開きます。手元でダブルクリックしただけでは開きません。</li>
+            <li>置いた後も、中の台本（talks.txt）を書き足すだけで、言葉を増やせます。</li>
+            <li>ネットの上に置くと、見に来た人は、入れた子のファイルを取り出せます。</li>
+          </ul>
+          <div id="terms"></div>
+          <p id="export-drafts"></p>
+          <button id="export" type="button" disabled>書き出す</button>
+          <p id="export-status" role="status"></p>
+        </section>
+
+        <section>
+          <h2>5. 続きをとっておく</h2>
+          <p>書きかけは、このブラウザの中に自動で保存します。ブラウザの掃除などで消えることがあるので、大事な物は控えも書き出してください。</p>
+          <p id="keep-status" role="status"></p>
+          <details class="fold">
+            <summary>控え・最初から</summary>
+            <div class="buttons">
+              <button id="backup" class="plain" type="button">控えを書き出す</button>
+              <span class="button plain">控えを読み込む<input id="restore" type="file" accept=".zip" aria-label="控えを読み込む" /></span>
+              <button id="erase" class="plain" type="button">全部消して最初から</button>
+            </div>
+            <p class="small">控えには、子のファイルと台本が全部入ります。別のパソコンのこの頁で読み込むと、続きから作れます。</p>
+          </details>
+        </section>
+      </div>
+
+      <aside id="sample-side">
+        <h2>見本の窓</h2>
+        <div id="sample">
+          <p id="sample-empty">子を落とすと、ここに立ちます。</p>
+          <div id="sample-held" hidden>
+            <p>前に開いた時、見本の窓を出す途中で止まったようです。</p>
+            <button id="sample-start" type="button">見本の窓を出す</button>
+          </div>
+        </div>
+        <p id="sample-status" role="status"></p>
+        <button id="himo" type="button" aria-label="鈴の紐" aria-describedby="himo-note"></button>
+        <div id="bench">
+          <span id="shokunin"></span>
+          <p id="himo-note" role="status"></p>
+        </div>
+      </aside>
+    </main>
+
+    <noscript>この頁を使うには、ブラウザの JavaScript を使える設定にしてください。</noscript>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

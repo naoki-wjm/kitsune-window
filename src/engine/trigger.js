@@ -2,6 +2,8 @@
  * トリガー選択 — 時間帯×条件でトークを選ぶ
  */
 
+import { getSkySlot } from './sky.js';
+
 const used = new Set();
 
 export function getTimeSlot() {
@@ -16,24 +18,26 @@ export function getTimeSlot() {
 
 // 抽選落ち方式: マッチしたら当選率%で判定、外れたら次のレベルへ
 const levels = [
-  { rate: 80, filter: (t, ts, date, month, dow) => t.trigger === `${ts}×${date}` },
-  { rate: 75, filter: (t, ts, date, month, dow) => t.trigger === `${ts}×m${month}` },
-  { rate: 70, filter: (t, ts, date, month, dow) => t.trigger === `${ts}×dow${dow}` },
-  { rate: 65, filter: (t, ts, date, month, dow) => t.trigger === date },
-  { rate: 60, filter: (t, ts, date, month, dow) => t.trigger === `m${month}` },
-  { rate: 55, filter: (t, ts, date, month, dow) => t.trigger === ts },
+  { rate: 80, filter: (t, slots, date, month, dow) => slots.some((ts) => t.trigger === `${ts}×${date}`) },
+  { rate: 75, filter: (t, slots, date, month, dow) => slots.some((ts) => t.trigger === `${ts}×m${month}`) },
+  { rate: 70, filter: (t, slots, date, month, dow) => slots.some((ts) => t.trigger === `${ts}×dow${dow}`) },
+  { rate: 65, filter: (t, slots, date, month, dow) => t.trigger === date },
+  { rate: 60, filter: (t, slots, date, month, dow) => t.trigger === `m${month}` },
+  { rate: 58, filter: (t, slots, date, month, dow) => t.trigger === `dow${dow}` },
+  { rate: 55, filter: (t, slots) => slots.includes(t.trigger) },
 ];
 
 export function selectTalk(talks) {
   const now = new Date();
-  const timeSlot = getTimeSlot();
+  // 空が夕焼けの間は、【夕焼け】の台本も、その時の時間帯の台本と一緒に選ぶ
+  const slots = [getTimeSlot(), ...(getSkySlot(now) === 'evening' ? ['sunset'] : [])];
   const month = now.getMonth() + 1;
   const date = `${month}/${now.getDate()}`;
   const dow = now.getDay();
 
   // 各レベルを上から判定、マッチしたら当選率で抽選
   for (const { rate, filter } of levels) {
-    const matched = talks.filter(t => filter(t, timeSlot, date, month, dow));
+    const matched = talks.filter(t => filter(t, slots, date, month, dow));
     if (matched.length > 0 && Math.random() * 100 < rate) {
       return pickRandom(matched);
     }

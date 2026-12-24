@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>狐の窓</title>
+    <link rel="icon" href="./icon-192.png" type="image/png" vite-ignore />
+    <link rel="apple-touch-icon" href="./home-192.png" vite-ignore />
+    <link rel="manifest" href="./manifest.webmanifest" vite-ignore />
+    <style>
+      body { margin: 0; background: #0a0a1a; overflow: hidden; }
+      #notice {
+        position: fixed; inset: 0; z-index: 20; overflow: auto; padding: 24px;
+        background: #f7f3ea; color: #2b2620;
+        font: 16px/1.9 "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+      }
+      #notice[hidden] { display: none; }
+      #notice > div { max-width: 34em; margin: 8vh auto 0; }
+      #notice h1 { font-size: 20px; margin: 0 0 12px; }
+      #notice p { margin: 0 0 12px; }
+    </style>
+    <script>
+      // 窓を開けられなかった時に、真っ白のままにしない。ここだけは、手元で直に開いた時にも動く
+      var kitsuneNotice = function (title, text) {
+        var show = function () {
+          var el = document.getElementById('notice');
+          if (!el.hidden) return; // 先に出ている方を残す
+          el.querySelector('h1').textContent = title;
+          el.querySelector('p').textContent = text;
+          el.hidden = false;
+        };
+        if (document.body && document.getElementById('notice')) show();
+        else document.addEventListener('DOMContentLoaded', show);
+      };
+      if (location.protocol === 'file:') {
+        kitsuneNotice('この窓は、手元で直に開いても動きません',
+          'こわれてはいません。フォルダの中身を全部、自分のサイトなどネットの上に置いてから、その住所を開いてください。くわしくは、いっしょに入っている readme.txt にあります。');
+      }
+      window.addEventListener('error', function (e) {
+        if (location.protocol === 'file:') return; // 上の案内がもう出る
+        var tag = e.target && e.target.tagName;
+        if (tag === 'SCRIPT' || tag === 'LINK') {
+          kitsuneNotice('窓の部品が見つかりませんでした',
+            'zip から出てきた物が、フォルダの形のまま全部置けているか、確かめてください。住所の最後に / を付けると開くこともあります。');
+        }
+      }, true);
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="notice" role="alert" hidden><div><h1></h1><p></p></div></div>
+    <noscript>この窓を開くには、ブラウザの JavaScript を使える設定にしてください。</noscript>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

@@ -7,17 +7,29 @@
  * キャラ定義は2形式をサポート:
  *   1枚モード: { base, mouth?, blink?, expressions? }
  *   向き別モード: { bases: { left: {...}, right: {...}, ... } }
+ *   height（なくてもよい）: 立たせる高さ。窓の幅に対する %。書くと、小さい絵もこの高さになり、吹き出しは頭の上に出る
+ *   margin（height がある時だけ）: 絵のまわりの透けた余白 { top, right, bottom, left }。絵の幅・高さに対する割合（0〜1）。
+ *     余白を除いた中身が height の高さになり、足元が窓の下に、体が立ち位置の真ん中に来る
+ *   pictures（なくてもよい）: 表情ごとに、絵を丸ごと差し替える { 表情名: { base, height, margin } }。
+ *     height と margin の意味は上と同じ。その表情の間は、いつもの瞬き・口パク・重ねる絵は出さない。
+ *     その絵に合わせた blink・mouth・blinkFrameMs を中に書けば、それを使う
  *
  * 共通インターフェース:
  *   slots, setCharacter(), setExpression(), setBase(), setLipSync(),
- *   getModel(), onFrame(), clear()
+ *   getModel(), onFrame(), clear(), destroy()
  */
 
 const POSITIONS = ['left', 'center', 'right'];
 const FADE_DURATION = 1500; // ms
+const NO_BLINK = [];
+const LOAD_LIMIT = 15000; // ms。絵が届くのを待つのは、一枚につきここまで
+
+// height のある子の吹き出しは、頭のてっぺんの少し上に置く（窓に対する %）
+const BUBBLE_GAP = 3;
+const BUBBLE_MAX = 74;
 
 export async function createPNGStage(containerEl, worldConfig) {
-  const BASE = import.meta.env.BASE_URL || '/';
+  let closed = false;
 
   // worldConfig.characters からキャラ定義を構築
   const CHARACTER_DEFS = {};
@@ -26,36 +38,55 @@ export async function createPNGStage(containerEl, worldConfig) {
       // 向き別モード
       CHARACTER_DEFS[id] = { multiBase: true, bases: {} };
       for (const [dir, dirDef] of Object.entries(def.bases)) {
-        CHARACTER_DEFS[id].bases[dir] = buildSingleDef(dirDef, BASE);
+        CHARACTER_DEFS[id].bases[dir] = buildSingleDef(dirDef);
       }
     } else {
       // 1枚モード
-      CHARACTER_DEFS[id] = { multiBase: false, single: buildSingleDef(def, BASE) };
+      CHARACTER_DEFS[id] = { multiBase: false, single: buildSingleDef(def) };
     }
   }
 
   /** 単一向きの定義を正規化 */
-  function buildSingleDef(def, base) {
-    const d = {
-      base: `${base}${def.base}`,
-      mouth: def.mouth ? `${base}${def.mouth}` : null,
-      blink: (def.blink || []).map(p => p ? `${base}${p}` : null),
+  function buildSingleDef(def) {
+    return {
+      base: def.base,
+      height: Number(def.height) || null,
+      margin: { top: 0, right: 0, bottom: 0, left: 0, ...def.margin },
+      mouth: def.mouth || null,
+      blink: def.blink || [],
       blinkFrameMs: def.blinkFrameMs || 90,
       noBlink: new Set(def.noBlink || []),
-      expressionBlink: {},
-      expressionMouth: {},
-      expressions: {},
+      expressionBlink: def.expressionBlink || {},
+      expressionMouth: def.expressionMouth || {},
+      expressions: def.expressions || {},
+      pictures: Object.fromEntries(Object.entries(def.pictures || {}).map(([name, picture]) => [name, buildSingleDef(picture)])),
     };
-    for (const [exprName, frames] of Object.entries(def.expressionBlink || {})) {
-      d.expressionBlink[exprName] = frames.map(p => p ? `${base}${p}` : null);
-    }
-    for (const [exprName, path] of Object.entries(def.expressionMouth || {})) {
-      d.expressionMouth[exprName] = `${base}${path}`;
-    }
-    for (const [exprName, overlays] of Object.entries(def.expressions || {})) {
-      d.expressions[exprName] = overlays.map(p => `${base}${p}`);
-    }
-    return d;
+  }
+
+  /** その表情の時に見せる絵（丸ごと差し替える絵が無ければ、いつもの絵） */
+  function getPicture(dirDef, expression) {
+    return Object.hasOwn(dirDef.pictures, expression) ? dirDef.pictures[expression] : dirDef;
+  }
+
+  /** その表情の時の、瞬きの絵。いつもの絵に合わせた物は、絵を丸ごと差し替えている間は使わない */
+  function getBlink(dirDef, expression) {
+    const picture = getPicture(dirDef, expression);
+    if (picture !== dirDef) return picture.blink;
+    return dirDef.noBlink.has(expression) ? NO_BLINK : dirDef.expressionBlink[expression] || dirDef.blink;
+  }
+
+  /** その表情の時の、開いた口の絵（無ければ null） */
+  function getMouth(dirDef, expression) {
+    const picture = getPicture(dirDef, expression);
+    return picture === dirDef ? (dirDef.mouth && (dirDef.expressionMouth[expression] || dirDef.mouth)) : picture.mouth;
+  }
+
+  /** いつもの絵か、差し替える絵のどれかが持っているか */
+  const someLook = (dirDef, test) => [dirDef, ...Object.values(dirDef.pictures)].some(test);
+
+  function dirDefOf(slot) {
+    const charDef = CHARACTER_DEFS[slot.character];
+    return charDef ? getDirectionDef(charDef, slot.base || 'center') : null;
   }
 
   /** キャラ定義から向きに対応する定義を取得（フォールバック付き） */
@@ -151,7 +182,7 @@ export async function createPNGStage(containerEl, worldConfig) {
   function updateCharLayout() {
     const maxH = getCharMaxHeight();
     for (const pos of POSITIONS) {
-      const imgs = slots[pos].charContainer.querySelectorAll('.png-base');
+      const imgs = slots[pos].charContainer.querySelectorAll('.png-base:not(.png-sized)');
       for (const img of imgs) img.style.maxHeight = maxH;
     }
   }
@@ -165,6 +196,7 @@ export async function createPNGStage(containerEl, worldConfig) {
     if (animRunning) return;
     animRunning = true;
     function tick() {
+      if (closed) return;
       for (const cb of frameCallbacks) cb();
       requestAnimationFrame(tick);
     }
@@ -182,18 +214,12 @@ export async function createPNGStage(containerEl, worldConfig) {
     wrapper.style.maxWidth = '100%';
     wrapper.style.maxHeight = '100%';
 
-    const baseImg = document.createElement('img');
-    baseImg.src = dirDef.base;
-    baseImg.className = 'png-base';
-    baseImg.style.display = 'block';
-    baseImg.style.width = 'auto';
-    baseImg.style.height = 'auto';
-    baseImg.style.maxHeight = getCharMaxHeight();
-    baseImg.style.maxWidth = '100%';
+    const picture = getPicture(dirDef, expression);
+    const baseImg = buildBaseImage(wrapper, picture);
     wrapper.appendChild(baseImg);
 
     const overlayImgs = [];
-    const exprOverlays = dirDef.expressions[expression || 'normal'] || [];
+    const exprOverlays = picture.expressions[expression || 'normal'] || [];
     for (const src of exprOverlays) {
       const img = document.createElement('img');
       img.src = src;
@@ -208,7 +234,7 @@ export async function createPNGStage(containerEl, worldConfig) {
     }
 
     let blinkImg = null;
-    if (dirDef.blink && dirDef.blink.length > 0) {
+    if (someLook(dirDef, (look) => look.blink.length > 0)) {
       blinkImg = document.createElement('img');
       blinkImg.className = 'png-blink';
       blinkImg.style.position = 'absolute';
@@ -221,10 +247,10 @@ export async function createPNGStage(containerEl, worldConfig) {
     }
 
     let mouthImg = null;
-    if (dirDef.mouth) {
-      const mouthSrc = dirDef.expressionMouth[expression || 'normal'] || dirDef.mouth;
+    if (someLook(dirDef, (look) => look.mouth)) {
+      const mouthSrc = getMouth(dirDef, expression || 'normal');
       mouthImg = document.createElement('img');
-      mouthImg.src = mouthSrc;
+      if (mouthSrc) mouthImg.src = mouthSrc;
       mouthImg.className = 'png-mouth';
       mouthImg.style.position = 'absolute';
       mouthImg.style.top = '0';
@@ -239,42 +265,94 @@ export async function createPNGStage(containerEl, worldConfig) {
     return { baseImg, mouthImg, overlayImgs, blinkImg };
   }
 
-  /** キャラの全画像をプリロード（表情切り替え時の読み込み遅延を防止） */
-  const preloadedChars = new Set();
+  /** 立ち姿の絵を一枚用意し、その絵の大きさと余白に合わせて包みを整える */
+  function buildBaseImage(wrapper, picture) {
+    // 開いてある絵をそのまま使う（切り替えた瞬間に、姿が消えない）
+    const baseImg = openedImgs.get(picture) || document.createElement('img');
+    if (baseImg.getAttribute('src') !== picture.base) baseImg.src = picture.base;
+    baseImg.className = 'png-base';
+    baseImg.style.display = 'block';
+    baseImg.style.width = 'auto';
+    baseImg.style.height = 'auto';
+    baseImg.style.maxHeight = getCharMaxHeight();
+    baseImg.style.maxWidth = '100%';
+    if (picture.height) {
+      const { top, right, bottom, left } = picture.margin;
+      baseImg.classList.add('png-sized');
+      baseImg.style.height = `${picture.height / (1 - top - bottom)}cqw`;
+      baseImg.style.maxHeight = 'none';
+      baseImg.style.maxWidth = 'none';
+      wrapper.style.maxWidth = 'none';
+      wrapper.style.maxHeight = 'none';
+      wrapper.style.flex = 'none';
+      wrapper.style.translate = `${(right - left) * 50}% ${bottom * 100}%`;
+    } else {
+      wrapper.style.maxWidth = '100%';
+      wrapper.style.maxHeight = '100%';
+      wrapper.style.flex = '';
+      wrapper.style.translate = '';
+    }
+    return baseImg;
+  }
 
-  function preloadCharacterImages(charId) {
-    if (preloadedChars.has(charId)) return Promise.resolve();
-    preloadedChars.add(charId);
+  function placeBubble(slot, { height }) {
+    slot.bubbleEl.style.bottom = height ? `${Math.min(height + BUBBLE_GAP, BUBBLE_MAX)}%` : '';
+  }
 
+  // --- 絵の受け取り ---
+  const loads = new Map(); // 住所 -> 描ける状態になったか（の約束）
+  const ready = new Set(); // 描ける状態になった住所
+  const openedImgs = new Map(); // 立ち姿の絵の定義 -> 開いてある絵
+
+  /** 絵を一枚、描ける状態にする。届かない・壊れている・遅すぎる時は false（待ち続けない） */
+  function load(src, img = new Image()) {
+    if (!loads.has(src)) {
+      img.src = src;
+      loads.set(src, new Promise((resolve) => {
+        const timer = setTimeout(resolve, LOAD_LIMIT);
+        img.decode().then(() => ready.add(src), () => loads.delete(src)) // だめだった絵は、次に要る時に取り直す
+          .then(() => { clearTimeout(timer); resolve(); });
+      }).then(() => ready.has(src)));
+    }
+    return loads.get(src);
+  }
+
+  function openBase(def) {
+    if (!openedImgs.has(def) || !loads.has(def.base)) {
+      const img = new Image();
+      openedImgs.set(def, img);
+      if (!loads.has(def.base)) return load(def.base, img);
+      img.src = def.base;
+    }
+    return load(def.base);
+  }
+
+  /** その向き・その表情で立つのに要る絵を、全部描ける状態にする */
+  function openLook(dirDef, expression = 'normal') {
+    const picture = getPicture(dirDef, expression);
+    const parts = [...(picture.expressions[expression] || []), ...getBlink(dirDef, expression), getMouth(dirDef, expression)];
+    return Promise.all([openBase(picture), ...parts.filter(Boolean).map((src) => load(src))]);
+  }
+
+  /** 残りの表情の絵も受け取っておく（表情が替わる時に待たせない） */
+  function openRest(charId) {
     const charDef = CHARACTER_DEFS[charId];
-    if (!charDef) return Promise.resolve();
-
-    const urls = new Set();
-    const defs = charDef.multiBase
-      ? Object.values(charDef.bases)
-      : [charDef.single];
-
-    for (const d of defs) {
-      urls.add(d.base);
-      if (d.mouth) urls.add(d.mouth);
-      for (const src of d.blink) { if (src) urls.add(src); }
-      for (const frames of Object.values(d.expressionBlink)) {
-        for (const src of frames) { if (src) urls.add(src); }
-      }
-      for (const src of Object.values(d.expressionMouth)) {
-        if (src) urls.add(src);
-      }
-      for (const overlays of Object.values(d.expressions)) {
-        for (const src of overlays) { if (src) urls.add(src); }
+    if (!charDef || closed) return;
+    for (const dirDef of charDef.multiBase ? Object.values(charDef.bases) : [charDef.single]) {
+      for (const name of new Set(['normal', ...['expressions', 'expressionBlink', 'expressionMouth', 'pictures'].flatMap((key) => Object.keys(dirDef[key]))])) {
+        openLook(dirDef, name);
       }
     }
+  }
 
-    const promises = [...urls].map(src => {
-      const img = new Image();
-      img.src = src;
-      return img.decode().catch(() => {});
+  /** 次の姿の絵がまだ届いていなければ、今の姿のままにして、届いてから redo する */
+  function isReady(slot, picture, redo) {
+    if (ready.has(picture.base)) return true;
+    const { character, base, expression } = slot;
+    openBase(picture).then((ok) => {
+      if (ok && !closed && slot.character === character && slot.base === base && slot.expression === expression) redo(slot);
     });
-    return Promise.all(promises);
+    return false;
   }
 
   /** スロットの表示を向きに合わせて全再構築する（向き変更・新規登場用） */
@@ -283,6 +361,7 @@ export async function createPNGStage(containerEl, worldConfig) {
     if (!charDef) return;
     const dirDef = getDirectionDef(charDef, slot.base || 'center');
     if (!dirDef) return;
+    if (!isReady(slot, getPicture(dirDef, slot.expression), rebuildSlot)) return;
 
     stopBlink(slot);
     const wasVisible = slot.charContainer.style.display !== 'none';
@@ -293,6 +372,7 @@ export async function createPNGStage(containerEl, worldConfig) {
     slot.mouthImg = mouthImg;
     slot.blinkImg = blinkImg;
     slot.overlayImgs = overlayImgs;
+    placeBubble(slot, getPicture(dirDef, slot.expression));
     startBlink(slot, dirDef);
     if (wasVisible) {
       slot.charContainer.style.display = 'flex';
@@ -309,13 +389,26 @@ export async function createPNGStage(containerEl, worldConfig) {
 
     const wrapper = slot.charContainer.querySelector('.png-char-wrapper');
     if (!wrapper) return;
+    const picture = getPicture(dirDef, slot.expression);
+    if (!isReady(slot, picture, updateExpression)) return;
 
     // 既存オーバーレイを除去
     for (const img of slot.overlayImgs) img.remove();
     slot.overlayImgs = [];
 
+    // 絵を丸ごと差し替える表情
+    if (slot.baseImg && slot.baseImg.getAttribute('src') !== picture.base) {
+      const baseImg = buildBaseImage(wrapper, picture);
+      slot.baseImg.replaceWith(baseImg);
+      slot.baseImg = baseImg;
+      placeBubble(slot, picture);
+      // 前の姿に合わせた目と口を残さない
+      if (slot.blinkImg) slot.blinkImg.style.display = 'none';
+      if (slot.mouthImg) slot.mouthImg.style.opacity = '0';
+    }
+
     // 新しいオーバーレイを挿入（瞬き・口パク画像の前に）
-    const exprOverlays = dirDef.expressions[slot.expression || 'normal'] || [];
+    const exprOverlays = picture.expressions[slot.expression || 'normal'] || [];
     const insertBefore = slot.blinkImg || null;
     for (const src of exprOverlays) {
       const img = document.createElement('img');
@@ -332,7 +425,7 @@ export async function createPNGStage(containerEl, worldConfig) {
 
     // 表情ごとの口パク差し替え
     if (slot.mouthImg) {
-      const mouthSrc = dirDef.expressionMouth[slot.expression] || dirDef.mouth;
+      const mouthSrc = getMouth(dirDef, slot.expression);
       if (mouthSrc) slot.mouthImg.src = mouthSrc;
     }
   }
@@ -347,9 +440,44 @@ export async function createPNGStage(containerEl, worldConfig) {
     slot.charContainer.style.transform = flipped ? `${baseTransform} scaleX(-1)` : baseTransform;
   }
 
+  function clear() {
+    for (const pos of POSITIONS) {
+      const slot = slots[pos];
+      stopBlink(slot);
+      slot.charContainer.style.display = 'none';
+      slot.charContainer.innerHTML = '';
+      slot.character = null;
+      slot.base = null;
+      slot.expression = null;
+      slot.baseImg = null;
+      slot.mouthImg = null;
+      slot.blinkImg = null;
+      slot.overlayImgs = [];
+    }
+  }
+
   // --- 公開インターフェース ---
   return {
     slots,
+
+    /** 場面が始まる前に、その場面で使う絵を全部、描ける状態にしておく。scenes: 場面の全部の指示 */
+    async prepare(entries, scenes = entries) {
+      const looks = [];
+      const at = {}; // 場所 -> そこに立つ子の姿
+      for (const pos of POSITIONS) at[pos] = { ...slots[pos] };
+      for (const { position, character, base, expression } of scenes) {
+        const one = at[position];
+        if (!one) continue;
+        if (character === 'empty') { one.character = null; continue; }
+        if (character && character !== one.character) Object.assign(one, { character, base: 'center', expression: 'normal' });
+        if (base) one.base = base;
+        if (expression) one.expression = expression;
+        const charDef = CHARACTER_DEFS[one.character];
+        const dirDef = charDef && getDirectionDef(charDef, one.base);
+        if (dirDef) looks.push(openLook(dirDef, one.expression));
+      }
+      await Promise.all(looks);
+    },
 
     async setCharacter(pos, { character, base, expression, transition }) {
       const slot = slots[pos];
@@ -361,7 +489,8 @@ export async function createPNGStage(containerEl, worldConfig) {
       if (character === 'empty') {
         stopBlink(slot);
         if (!isInstant) {
-          await fadeElement(slot.charContainer, 1, 0);
+          await fadeElement(slot.charContainer, 1, 0, () => closed);
+          if (closed) return;
         }
         slot.charContainer.style.display = 'none';
         slot.charContainer.innerHTML = '';
@@ -407,8 +536,10 @@ export async function createPNGStage(containerEl, worldConfig) {
         const dirDef = getDirectionDef(charDef, slot.base);
         if (!dirDef) return;
 
-        // 全表情画像をプリロード（初回のみ、2回目以降はキャッシュ済みで即解決）
-        await preloadCharacterImages(character);
+        // 絵が届いてから姿を出す。残りの表情の絵は、後ろで受け取っておく
+        await openLook(dirDef, slot.expression);
+        if (closed) return;
+        openRest(character);
 
         const { baseImg, mouthImg, overlayImgs, blinkImg } = buildCharacterDOM(
           slot.charContainer, dirDef, slot.expression
@@ -417,6 +548,7 @@ export async function createPNGStage(containerEl, worldConfig) {
         slot.mouthImg = mouthImg;
         slot.blinkImg = blinkImg;
         slot.overlayImgs = overlayImgs;
+        placeBubble(slot, getPicture(dirDef, slot.expression));
         startBlink(slot, dirDef);
 
         // 反転を適用してからフェードイン
@@ -427,7 +559,7 @@ export async function createPNGStage(containerEl, worldConfig) {
         } else {
           slot.charContainer.style.display = 'flex';
           slot.charContainer.style.opacity = '0';
-          await fadeElement(slot.charContainer, 0, 1);
+          await fadeElement(slot.charContainer, 0, 1, () => closed);
         }
         return;
       }
@@ -479,7 +611,10 @@ export async function createPNGStage(containerEl, worldConfig) {
     setLipSync(pos, value) {
       const slot = slots[pos];
       if (!slot?.mouthImg) return;
-      slot.mouthImg.style.opacity = value > 0.4 ? '1' : '0';
+      const dirDef = dirDefOf(slot);
+      // 次の姿の絵を待っている間は、今の姿と口が合わないので出さない
+      const settled = dirDef && slot.baseImg?.getAttribute('src') === getPicture(dirDef, slot.expression).base;
+      slot.mouthImg.style.opacity = value > 0.4 && settled && getMouth(dirDef, slot.expression) ? '1' : '0';
     },
 
     onFrame(callback) {
@@ -491,36 +626,29 @@ export async function createPNGStage(containerEl, worldConfig) {
       return slots[pos]?.baseImg || null;
     },
 
-    clear() {
-      for (const pos of POSITIONS) {
-        const slot = slots[pos];
-        stopBlink(slot);
-        slot.charContainer.style.display = 'none';
-        slot.charContainer.innerHTML = '';
-        slot.character = null;
-        slot.base = null;
-        slot.expression = null;
-        slot.baseImg = null;
-        slot.mouthImg = null;
-        slot.blinkImg = null;
-        slot.overlayImgs = [];
-      }
-    }
+    clear,
+
+    destroy() {
+      if (closed) return;
+      closed = true;
+      window.removeEventListener('resize', updateCharLayout);
+      clear();
+      openedImgs.clear();
+      charLayer.remove();
+      overlayEl.remove();
+    },
   };
 
   // --- 瞬きアニメーション ---
 
   function startBlink(slot, dirDef) {
-    if (!dirDef.blink || dirDef.blink.length === 0 || !slot.blinkImg) return;
+    if (!slot.blinkImg) return;
     stopBlink(slot);
 
     function scheduleNext() {
       const interval = 2000 + Math.random() * 4000;
       slot.blinkTimer = setTimeout(() => {
-        // noBlink に含まれる表情では瞬きをスキップ
-        if (!dirDef.noBlink || !dirDef.noBlink.has(slot.expression)) {
-          playBlinkSequence(slot, dirDef);
-        }
+        if (getBlink(dirDef, slot.expression).length) playBlinkSequence(slot, dirDef);
         scheduleNext();
       }, interval);
     }
@@ -528,13 +656,16 @@ export async function createPNGStage(containerEl, worldConfig) {
   }
 
   function playBlinkSequence(slot, dirDef) {
-    // 表情ごとの瞬きフレーム上書きがあればそちらを使う
-    const frames = (dirDef.expressionBlink[slot.expression]) || dirDef.blink;
-    const frameMs = dirDef.blinkFrameMs;
+    const picture = getPicture(dirDef, slot.expression);
+    const frames = getBlink(dirDef, slot.expression);
+    const { blinkFrameMs: frameMs } = picture;
+    const { blinkImg } = slot;
+    if (slot.baseImg?.getAttribute('src') !== picture.base) return; // 次の姿の絵を待っている
     let i = 0;
 
     function nextFrame() {
-      if (i >= frames.length) {
+      if (slot.blinkImg !== blinkImg) return; // 瞬きの途中で、いなくなったか、立て直された
+      if (i >= frames.length || getBlink(dirDef, slot.expression) !== frames) {
         slot.blinkImg.style.display = 'none';
         return;
       }
@@ -564,11 +695,12 @@ export async function createPNGStage(containerEl, worldConfig) {
 
 // --- フェードアニメーション ---
 
-function fadeElement(el, from, to) {
+function fadeElement(el, from, to, isClosed) {
   return new Promise(resolve => {
     el.style.opacity = String(from);
     const start = performance.now();
     const tick = () => {
+      if (isClosed()) { resolve(); return; }
       const elapsed = performance.now() - start;
       const t = Math.min(elapsed / FADE_DURATION, 1);
       const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;

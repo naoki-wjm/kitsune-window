@@ -4,18 +4,20 @@
  * キャッシュ戦略:
  *   - エンジン（JS/CSS）: install 時にプリキャッシュ
  *   - キャラ素材・シナリオ: ネットワーク優先、フォールバックでキャッシュ
+ *   - VRM: ここでは触らない（大きいので src/engine/model-cache.js が別に覚える）
  *   - 外部CDN（Cubism Core等）: キャッシュ優先
  */
 
-const CACHE_NAME = 'kitsune-v2';
+const CACHE_NAME = 'kitsune-v3';
+const MODEL_CACHE = 'kitsune-models';
 
 // install: 最低限のシェルをキャッシュ
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
       cache.addAll([
-        '/',
-        '/manifest.webmanifest',
+        './',
+        './manifest.webmanifest',
       ])
     )
   );
@@ -28,7 +30,8 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          // 同じ住所の下に住む、窓とは別の頁の控えには触らない
+          .filter((key) => key.startsWith('kitsune-') && key !== CACHE_NAME && key !== MODEL_CACHE)
           .map((key) => caches.delete(key))
       )
     )
@@ -45,12 +48,13 @@ self.addEventListener('fetch', (event) => {
 
   // manifest リクエストをワールド別にリダイレクト
   const url = new URL(request.url);
-  if (url.pathname === '/manifest.webmanifest' && request.referrer) {
+  if (url.pathname.endsWith('.vrm')) return;
+  if (request.url === new URL('manifest.webmanifest', self.location).href && request.referrer) {
     try {
       const referrer = new URL(request.referrer);
       const world = referrer.searchParams.get('world');
       if (world) {
-        event.respondWith(fetch(`/manifest-${world}.json`));
+        event.respondWith(fetch(`./manifest-${world}.json`));
         return;
       }
     } catch (e) { /* referrer パース失敗時はフォールスルー */ }

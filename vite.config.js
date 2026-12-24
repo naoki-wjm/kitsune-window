@@ -3,6 +3,7 @@ import { resolve } from 'path';
 import { readdirSync, writeFileSync, existsSync } from 'fs';
 import talksCompilerPlugin from './vite-plugin-talks.js';
 import pwaManifestPlugin from './vite-plugin-pwa-manifest.js';
+import madoyaPlugin from './vite-plugin-madoya.js';
 
 /**
  * scenario/ フォルダ内の .json ファイルを走査して manifest.json を自動生成する。
@@ -45,11 +46,15 @@ function scenarioManifestPlugin() {
 }
 
 export default defineConfig({
-  plugins: [talksCompilerPlugin(), scenarioManifestPlugin(), pwaManifestPlugin()],
+  plugins: [talksCompilerPlugin(), scenarioManifestPlugin(), pwaManifestPlugin(), madoyaPlugin()],
   build: {
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        mise: resolve(__dirname, 'mise/index.html'),
+        miseMukou: resolve(__dirname, 'mise/mukou.html'),
+        madoya: resolve(__dirname, 'madoya/index.html'),
+        madoyaMukou: resolve(__dirname, 'madoya/mukou.html'),
       },
     },
   },
