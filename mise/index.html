@@ -183,7 +183,7 @@
   <text id="note2" x="195" y="707" text-anchor="middle" font-size="13" fill="#d8c3a4" aria-live="polite"></text>
 </svg>
 <script type="module">
-import { getSkySlot } from '../src/engine/sky.js';
+import { getSkySlot, sunOf } from '../src/engine/sky.js';
 import { ring, ringBell } from '../madoya/suzu.js';
 
 const HOME = import.meta.env.BASE_URL; // 窓の置き場の一番上
@@ -198,12 +198,12 @@ const mine = ask.has('mine'); // 作る頁から戻ってきた時。奥の窓�
 const now = new Date();
 if (ask.has('h')) now.setHours(Number(ask.get('h')), 0);
 const hour = now.getHours();
-const slot = getSkySlot(now); // 空の色は、窓と同じ数え方（夕焼けと夜の始まりは、季節の日の入りに合わせる）
-const when = hour >= 23 || hour < 5 ? 'deep' : slot === 'night' ? 'night' : slot === 'evening' ? 'dusk' : hour < 7 ? 'dawn' : 'day';
+const slot = getSkySlot(now); // 空の色は、窓と同じ数え方（朝と夕焼けは、季節の日の出・日の入りに合わせる）
+const when = hour >= 23 || slot === 'deep_night' ? 'deep' : slot === 'night' ? 'night' : slot === 'evening' ? 'dusk' : slot === 'morning' && hour + now.getMinutes() / 60 < sunOf(now).rise ? 'dawn' : 'day';
 
 // 空
 const SKY = { deep: ['#070b22', '#1d2a5c'], night: ['#0d1538', '#34407e'], dusk: ['#3d4a86', '#f0a672'], dawn: ['#5a6aa6', '#f6c9b0'], day: ['#4181c4', '#c7e5f4'] };
-const tint = SKY[slot === 'morning' ? 'dawn' : when]; // 朝の色は 10 時まで。星と月は 7 時に引っ込む
+const tint = SKY[slot === 'morning' ? 'dawn' : when]; // 朝の色はしばらく続く。星と月は、日の出で引っ込む
 $('sky1').setAttribute('stop-color', tint[0]); $('sky2').setAttribute('stop-color', tint[1]);
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 if (when !== 'day') for (let i = 0; i < (when === 'dusk' || when === 'dawn' ? 14 : 60); i++) add($('heaven'), 'circle', { cx: 72 + rnd() * 224, cy: 98 + rnd() * (when === 'dusk' ? 88 : 212), r: .5 + rnd() * 1.2, fill: '#fff', opacity: .4 + rnd() * .6 });
