@@ -208,7 +208,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const add = (to, tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); to.append(e); return e; };
 const svg = document.querySelector('svg');
 const ask = new URLSearchParams(location.search);
-const mihon = (ask.get('mihon') ?? '').split(',').filter((name) => /^[\w-]+$/.test(name)); // 見本の窓に住む世界。「,」で並べると、石で順に入れ替わる
+const mihon = (ask.get('mihon') ?? document.documentElement.dataset.mihon ?? '').split(',').filter((name) => /^[\w-]+$/.test(name)); // 見本の窓に住む世界。「,」で並べると、石で順に入れ替わる。いつも同じ物を見せるなら <html data-mihon="…"> に書く
 const mine = ask.has('mine'); // 作る頁から戻ってきた時。奥の窓の向こうは、自分の子になる
 const now = new Date();
 if (ask.has('h')) now.setHours(Number(ask.get('h')), 0);
