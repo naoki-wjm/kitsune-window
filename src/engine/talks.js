@@ -59,7 +59,9 @@ const TIME_SLOTS = {
   '午後': 'afternoon',
   '夕方': 'evening',
   '夜': 'night',
-  '夕焼け': 'sunset', // 時計ではなく空の見出し。季節の日の入りに合わせて流れる
+  // 次の二つは、時計ではなく空の見出し。季節の日の出・日の入りに合わせて流れる
+  '朝焼け': 'sunrise',
+  '夕焼け': 'sunset',
 };
 
 const DOW_MAP = {

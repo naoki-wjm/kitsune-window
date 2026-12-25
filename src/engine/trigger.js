@@ -2,7 +2,7 @@
  * トリガー選択 — 時間帯×条件でトークを選ぶ
  */
 
-import { getSkySlot } from './sky.js';
+import { glowNow } from './sky.js';
 
 const used = new Set();
 
@@ -29,8 +29,9 @@ const levels = [
 
 export function selectTalk(talks) {
   const now = new Date();
-  // 空が夕焼けの間は、【夕焼け】の台本も、その時の時間帯の台本と一緒に選ぶ
-  const slots = [getTimeSlot(), ...(getSkySlot(now) === 'evening' ? ['sunset'] : [])];
+  // 朝焼け・夕焼けの間は、【朝焼け】【夕焼け】の台本も、その時の時間帯の台本と一緒に選ぶ
+  const glow = glowNow(now);
+  const slots = [getTimeSlot(), ...(glow ? [glow] : [])];
   const month = now.getMonth() + 1;
   const date = `${month}/${now.getDate()}`;
   const dow = now.getDay();

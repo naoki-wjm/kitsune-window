@@ -21,7 +21,7 @@ export const POSITIONS = { left: '左', center: '中', right: '右' };
 export const DIRECTIONS = { center: '正面', left: '左', right: '右' };
 export const SLOTS = {
   朝: '5時〜10時', 昼: '10時〜14時', 午後: '14時〜18時', 夕方: '18時〜22時', 夜: '22時〜0時', 深夜: '0時〜5時',
-  夕焼け: '日の入りの前後。季節で動く',
+  朝焼け: '日の出の前後。季節で動く', 夕焼け: '日の入りの前後。季節で動く',
 };
 export const WEEKDAYS = ['月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日', '日曜日'];
 export const MONTHS = Array.from({ length: 12 }, (_, i) => `${i + 1}月`);

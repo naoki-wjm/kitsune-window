@@ -85,7 +85,7 @@ export function scriptText(doc) {
 // 途中で行を変えたい時は、次の行を全角の空白で始めます。
 //
 // 場面を一つ増やすには、【】の行と、その下の行をまるごと写して、言葉を変えます。
-// 【${ANY}】は、【朝】【昼】【午後】【夕方】【夜】【深夜】【夕焼け】【月曜日】【12月】【12/24】【朝・月曜日】などに替えられます。
+// 【${ANY}】は、【朝】【昼】【午後】【夕方】【夜】【深夜】【朝焼け】【夕焼け】【月曜日】【12月】【12/24】【朝・月曜日】などに替えられます。
 //
 // 立つ所: ${Object.values(POSITIONS).join('・')}
 // 向き: ${Object.entries(DIRECTIONS).filter(([dir]) => doc.children.some((child) => canTurn(child, dir))).map(([, name]) => name).join('・')}${kindOf(doc) === 'png' && anyTurns(doc) ? '（その向きの絵が無い子は、正面のまま）' : ''}
