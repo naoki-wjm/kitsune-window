@@ -10,7 +10,7 @@
 - **3種類のステージ** — PNG立ち絵（推奨）・VRM・Live2D から選択
 - **窓屋さん付き** — 絵か VRM を落として台本を書くと、置くだけで動く窓が zip で手に入る頁（組み立ての道具は要りません）
 
-**📖 [解説サイト（狐の窓 ガイド）](https://dreams.parallel.jp/kitsune-window/)** — セットアップからトークの書き方まで、図解付きで解説しています。
+**📖 [狐の窓 トリセツ](https://okitsune.yumeyadori.com/torisetsu/)** — 窓屋さんでの作り方から、設定ファイルの書き方まで。すぐ触ってみたい人は、[窓屋さんの店先](https://okitsune.yumeyadori.com/mise/)へどうぞ。
 
 ## クイックスタート
 

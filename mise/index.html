@@ -48,9 +48,11 @@
   .steam:nth-of-type(2) { animation-delay: 1.4s } .steam:nth-of-type(3) { animation-delay: 2.8s }
   @keyframes steam { 0% { opacity: 0; transform: translateY(8px) } 40% { opacity: .42 } 100% { opacity: 0; transform: translateY(-20px) } }
   #note { transition: opacity .4s; }
-  #fude { cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
-  #fude:focus-visible { filter: drop-shadow(0 0 5px #fff6c9); }
+  #fude, #hon { cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+  #fude:focus-visible, #hon:focus-visible { filter: drop-shadow(0 0 5px #fff6c9); }
   #brush { transition: transform .4s ease; }
+  #satsu { transition: transform .3s; }
+  #hon:hover #satsu, #hon:active #satsu, #hon:focus-visible #satsu { transform: translateY(-4px); }
   #fude:hover #brush, #fude:active #brush, #fude:focus-visible #brush { transform: translate(3px, -5px); }
   @media (prefers-reduced-motion: reduce) { #fox, .steam, #rope.on, .open #flash, .doze #lean, .achoo #lean, .doze .supi { animation: none } }
 </style>
@@ -166,6 +168,19 @@
     <text id="maki" x="114" y="618" text-anchor="middle" font-size="17" font-weight="600" fill="#2b2350">自分の窓を染める</text>
     <g id="brush"><path d="M70 566L196 553" stroke="#8d5f37" stroke-width="7" stroke-linecap="round"/><path d="M74 564L192 552" stroke="#d9ab78" stroke-width="1.6" stroke-linecap="round"/>
       <path d="M54 567.5L72 565.7" stroke="#dcae48" stroke-width="9"/><path d="M55 562C42 561 34 567 22 575C36 577 48 576 56 572Z" fill="#f4efe2"/><path d="M42 564C35 567 30 570 22 575C31 577 38 576 44 575Z" fill="#2f7fd0"/></g>
+  </a>
+
+  <!-- 和綴じの本: トリセツへの入り口 -->
+  <a id="hon" href="https://okitsune.yumeyadori.com/torisetsu/" aria-label="トリセツ（使い方の説明）">
+    <rect x="306" y="562" width="80" height="88" fill="transparent"/>
+    <ellipse cx="346" cy="642" rx="36" ry="6" fill="#1d0f07" opacity=".5"/>
+    <g id="satsu">
+      <path d="M320 572H377V641H320Z" fill="#e9dcc0"/><path d="M322 639H376M322 637H376" stroke="#b9a67f" stroke-width=".8"/>
+      <rect x="316" y="568" width="58" height="68" rx="1.5" fill="#2d6f86"/>
+      <path d="M367 568V636M374 578H367M374 593H367M374 611H367M374 626H367" stroke="#f3e8cd" stroke-width="1.3" fill="none"/>
+      <rect x="322" y="573" width="19" height="57" fill="#f3e8cd"/>
+      <g font-size="12.5" font-weight="600" fill="#2b2350" text-anchor="middle"><text x="331.5" y="587">ト</text><text x="331.5" y="600">リ</text><text x="331.5" y="613">セ</text><text x="331.5" y="626">ツ</text></g>
+    </g>
   </a>
 
   <!-- 鈴紐 -->
