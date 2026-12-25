@@ -88,10 +88,10 @@ export function readTerms(json) {
 
   const warnings = [];
   if (said.配り直し === 'だめ') {
-    warnings.push('この子には「配り直し禁止」と書かれています。窓をネットに置くと、見に来た人が VRM のファイルを取り出せる形になります。置いてよいか、作った人の決まりを確かめてください。');
+    warnings.push('この子には「配り直し禁止」と書かれています。窓を公開すると、VRM のファイルは、見に来た人が保存できる状態になります。公開してよいか、作者の利用規約を確かめてください。');
   }
   if (said.改変 === 'だめ') {
-    warnings.push('この子には「改変禁止」と書かれています。この頁は、VRM の中身を書き換えずに入れます。');
+    warnings.push('この子には「改変禁止」と書かれています。窓には、VRM を書き換えずにそのまま入れます。');
   }
   return { ...terms, rows: terms.rows.filter(([, value]) => value), warnings };
 }

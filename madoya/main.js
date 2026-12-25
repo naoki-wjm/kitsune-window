@@ -224,7 +224,7 @@ function drawExport() {
     h('summary', {}, `${name}の利用条件`),
     terms.warnings.map((text) => h('p', { class: 'note' }, text)),
     h('dl', {}, terms.rows.flatMap(([title, text]) => [h('dt', {}, title), h('dd', {}, text)])),
-    h('p', { class: 'small' }, 'VRM の中に書かれている事を、言いかえて並べたものです。最後は、作った人の言葉で確かめてください。'))));
+    h('p', { class: 'small' }, 'VRM の中に書かれている利用条件を、分かりやすく言いかえたものです。正確な内容は、作者の利用規約で確かめてください。'))));
 }
 
 /** 子が変わった後、全部を合わせる */
@@ -555,7 +555,7 @@ $('export').addEventListener('click', async () => {
     const mine = worldFiles(doc, await icon.blob()); // ここの中身で綴じる
     const zip = writeZip([...await fetchBody(), ...await mine]);
     download(zip, 'mado.zip');
-    message = [`mado.zip ができました（${(zip.size / 1048576).toFixed(1)}MB）。開いて、中身を全部、ネットの上に置いてください。${silent ? '流す台詞がまだ無いので、黙って立っています。' : ''}`];
+    message = [`mado.zip ができました（${(zip.size / 1048576).toFixed(1)}MB）。開いて、中身を全部、自分のサイトなどに上げてください。${silent ? '流す台詞がまだ無いので、黙って立っています。' : ''}`];
   } catch (err) {
     console.error(err);
     message = ['書き出せませんでした。ネットにつながっているか確かめて、もう一度押してください。', true];
