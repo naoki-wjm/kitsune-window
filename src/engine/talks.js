@@ -69,6 +69,30 @@ const DOW_MAP = {
   '水曜日': 'dow3', '木曜日': 'dow4', '金曜日': 'dow5', '土曜日': 'dow6',
 };
 
+// 手のしぐさ。向きの欄に「・」で足す（例「正面・腰に手」。向きを変えないなら「腰に手」だけでもよい）。
+// 今のところ、動くのは VRM の子だけ。次に書くまで続き、「普段」で、その子のふだんのポーズ（world.json の usualPose。無ければ腕を下ろす）に戻る
+const POSES = {
+  '普段': 'usual',
+  '手を下ろす': 'down',
+  '手を振る': 'wave',
+  '腰に手': 'hip',
+  '手を後ろに': 'behind',
+  '頬に手': 'cheek',
+  '考える': 'think',
+};
+
+/** 向きの欄を読む。{ base, pose, unknown } */
+function readDirection(text, directions) {
+  const read = {};
+  if (directions[text]) return { base: directions[text] };
+  for (const part of text.split('・').map((p) => p.trim()).filter(Boolean)) {
+    if (directions[part] && !read.base) read.base = directions[part];
+    else if (Object.hasOwn(POSES, part) && !read.pose) read.pose = POSES[part];
+    else return { unknown: part };
+  }
+  return read;
+}
+
 function convertTrigger(triggerJa) {
   if (triggerJa.includes('・')) {
     return triggerJa.split('・').map(p => convertSingleTrigger(p.trim())).join('×');
@@ -188,12 +212,13 @@ function parseScenario(text, define) {
 
     // 向き
     if (dirJa) {
-      const dirEn = define.directions[dirJa];
-      if (!dirEn) {
-        errors.push(`${lineNum}行目: 未定義の向き「${dirJa}」`);
+      const { base, pose, unknown } = readDirection(dirJa, define.directions);
+      if (unknown) {
+        errors.push(`${lineNum}行目: 未定義の向き「${unknown}」`);
         continue;
       }
-      command.base = dirEn;
+      if (base) command.base = base;
+      if (pose) command.pose = pose;
     }
 
     // 表情
@@ -233,5 +258,5 @@ function compile(text, defineText) {
   return { talks: assignIds(talks), errors };
 }
 
-globalThis.kitsuneTalks = { compile };
+globalThis.kitsuneTalks = { compile, poses: POSES };
 })();

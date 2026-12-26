@@ -20,6 +20,8 @@ const EYES_CLOSED_BY = { happy: 1 };
 const LOWER_LID = { sad: 1.6, relaxed: 1.6 };
 const MOUTH_OPENED_BY = { happy: 0.6, surprised: 0.5 };
 
+const NONE = [0, 0, 0];
+
 const between = (min, max) => min + Math.random() * (max - min);
 const ease = (now, goal, speed, dt) => now + (goal - now) * (1 - Math.exp(-speed * dt));
 
@@ -56,7 +58,8 @@ function eyesClosedBy(vrm, name) {
   return full ? THREE.MathUtils.clamp(along / full, 0, 1) : 0;
 }
 
-export function createLife(vrm, rest, { mouthSpeed } = {}) {
+/** hands: ポーズの係（vrm-hands.js） */
+export function createLife(vrm, rest, hands, { mouthSpeed } = {}) {
   const sign = facingSign(vrm);
   const bones = {};
   for (const name of ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head', 'leftShoulder', 'rightShoulder']) {
@@ -81,11 +84,13 @@ export function createLife(vrm, rest, { mouthSpeed } = {}) {
   const from = new THREE.Vector3();
   const dir = new THREE.Vector3();
   if (vrm.lookAt) vrm.lookAt.target = target;
+  let lean = {}; // ポーズで頭や首に足す角度
 
   function add(name, x, y, z) {
     const bone = bones[name];
     if (!bone) return;
-    bone.node.rotation.set(bone.base.x + x * sign, bone.base.y + y, bone.base.z + z * sign);
+    const [px, py, pz] = lean[name] ?? NONE;
+    bone.node.rotation.set(bone.base.x + (x + px) * sign, bone.base.y + y + py, bone.base.z + (z + pz) * sign);
   }
 
   function updateBlink(dt) {
@@ -195,6 +200,7 @@ export function createLife(vrm, rest, { mouthSpeed } = {}) {
       const nod = (Math.sin(t * 0.43 + 0.6) + Math.sin(t * 0.71) * 0.5) * amount;
 
       updateGaze(dt, camera, atCamera);
+      lean = hands.lean(dt);
       add('spine', -0.006 * breath, 0.006 * sway, 0.006 * sway);
       add('chest', -0.014 * breath, 0.004 * sway, 0.004 * sway);
       add('upperChest', -0.01 * breath, 0, 0);
@@ -202,6 +208,7 @@ export function createLife(vrm, rest, { mouthSpeed } = {}) {
       add('rightShoulder', 0, 0, -0.018 * breath);
       add('neck', 0.012 * breath - head.pitch * 0.4 + 0.006 * nod, head.yaw * 0.4, -0.006 * sway);
       add('head', 0.014 * breath - head.pitch * 0.6 + 0.008 * nod, head.yaw * 0.6 + 0.01 * sway, -0.008 * sway);
+      hands.update(dt);
       placeTarget();
       updateFace(dt);
     },

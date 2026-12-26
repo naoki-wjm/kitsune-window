@@ -54,7 +54,7 @@ export function worldConfig(doc, address, title) {
     const id = idOf(doc, child);
     const home = homes.get(child.id);
     if (child.piece.kind === 'vrm') {
-      characters[id] = { home, model: address(child.piece, `${id}.vrm`) };
+      characters[id] = { home, model: address(child.piece, `${id}.vrm`), ...(child.usual !== 'down' && { usualPose: child.usual }) };
       continue;
     }
     const pictures = picturesOf(doc, child);

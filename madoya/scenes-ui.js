@@ -1,7 +1,7 @@
 /** 「台本を書く」の札 — 場面と、その中の行 */
 
 import {
-  canTurn, childOf, cleanWords, createWalk, DIRECTIONS, faceOf, LIMITS, MONTHS, newId, newSay, newScene, nextSay, POSITIONS, SLOTS, WEEKDAYS,
+  canPose, canTurn, childOf, cleanWords, createWalk, DIRECTIONS, faceOf, LIMITS, MONTHS, newId, newSay, newScene, nextSay, POSES, POSITIONS, SLOTS, WEEKDAYS,
 } from './doc.js';
 import { button, field, fold, h, openFold, select } from './ui.js';
 
@@ -144,6 +144,7 @@ function sayRow(doc, scene, row, at, now, act) {
 
   const places = [['', `前のまま（${POSITIONS[now.usual.pos]}）`], ...Object.entries(POSITIONS)];
   const directions = [['', `前のまま（${DIRECTIONS[now.usual.dir]}）`], ...Object.entries(DIRECTIONS).filter(([dir]) => canTurn(child, dir))];
+  const poses = [['', `前のまま（${POSES[now.usual.pose]}）`], ...Object.entries(POSES)];
   const turns = directions.length > 2; // 「前のまま」と「正面」のほかに、向ける所があるか
   const stand = [`${POSITIONS[now.pos]}に立つ`, now.dir !== 'center' && canTurn(child, now.dir) && `${DIRECTIONS[now.dir]}向き`].filter(Boolean).join('・');
   const instant = h('input', {
@@ -159,6 +160,10 @@ function sayRow(doc, scene, row, at, now, act) {
         act.edited();
       })),
       field('顔', select(`${k}:顔`, child.faces.map((face) => [face.key, face.name]), row.face, (face) => { row.face = face; act.edited(); })),
+      canPose(child) && field('ポーズ', select(`${k}:ポーズ`, poses, row.pose ?? '', (pose) => {
+        row.pose = pose && pose !== now.usual.pose ? pose : null;
+        act.edited();
+      })),
       button('▶ ここから', `${k}:再生`, () => act.play(scene, at), { class: 'plain play', label: `${at + 1}行目から流す` })),
     words,
     now.swapped && h('p', { class: 'small' }, `ここで、${childOf(doc, now.swapped).name}と入れ替わります。`),

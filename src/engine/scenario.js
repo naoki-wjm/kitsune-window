@@ -54,6 +54,11 @@ export function createScenarioPlayer(stage, bubbleManager, { onReady, onlyCast, 
     return Promise.all(leaving.map((pos) => stage.setCharacter(pos, { character: 'empty' })));
   }
 
+  /** ポーズは場面をまたがない。立っている子を、ふだんのポーズに戻す */
+  function relax() {
+    for (const pos of Object.keys(stage.slots)) stage.setPose?.(pos, 'usual');
+  }
+
   /** 流している場面を降ろし、待っている所を全部起こす */
   function halt() {
     turn++;
@@ -84,6 +89,7 @@ export function createScenarioPlayer(stage, bubbleManager, { onReady, onlyCast, 
       // 出番の全員を先に用意しておく（途中で読み込むと、先にいる子の動きが止まる）
       const missing = await stage.prepare?.(talk.scenes.filter((cmd) => cmd.character && cmd.character !== 'empty'), talk.scenes);
       if (over()) return;
+      relax();
       let done = 0;
       if (unopened) {
         acting = standOpening(talk.scenes);
@@ -122,16 +128,18 @@ export function createScenarioPlayer(stage, bubbleManager, { onReady, onlyCast, 
               character: cmd.character,
               base: cmd.base,
               expression: cmd.expression,
+              pose: cmd.pose,
               transition: cmd.transition
             });
             await acting;
             if (over()) return;
           } else {
-            // 表情・向きのみ変更（キャラ省略時）
+            // 表情・向き・ポーズのみ変更（キャラ省略時）
             const slot = stage.slots[cmd.position];
             if (slot && slot.character) {
               if (cmd.base) stage.setBase(cmd.position, cmd.base);
               if (cmd.expression) stage.setExpression(cmd.position, cmd.expression);
+              if (cmd.pose) stage.setPose?.(cmd.position, cmd.pose);
             }
           }
 
@@ -145,8 +153,8 @@ export function createScenarioPlayer(stage, bubbleManager, { onReady, onlyCast, 
       }
 
       if (over()) return;
-      // トーク終了後、10秒タイマー開始
-      bubbleManager.scheduleAllClear();
+      // トーク終了後、10秒タイマー開始。吹き出しが消える時に、ポーズも戻す
+      bubbleManager.scheduleAllClear(relax);
       playing = false;
     },
 

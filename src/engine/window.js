@@ -25,6 +25,7 @@ import { selectTalk, nextTalkInterval } from './trigger.js';
 import { getSkySlot } from './sky.js';
 import { closeWindow } from './waiting.js';
 import { paintBackground } from './background.js';
+import { readFrame } from './frame.js';
 
 export function createWindow(containerEl, { config, talks, places, timeSlot, talkId, once, onScene, onTrouble }) {
   const closing = new AbortController();
@@ -44,13 +45,16 @@ export function createWindow(containerEl, { config, talks, places, timeSlot, tal
   containerEl.appendChild(viewport);
 
   async function start() {
-    const made = await createStage(stageEl, config, places, signal);
+    const [made, frame] = await Promise.all([
+      createStage(stageEl, config, places, signal),
+      config.frame?.image ? readFrame(places.world(config.frame.image)) : null,
+    ]);
     if (signal.aborted) {
       made?.destroy();
       return;
     }
     stage = made;
-    bubbles = createBubbleManager(stage, { newestOnTop: config.newestOnTop === true });
+    bubbles = createBubbleManager(stage, { newestOnTop: config.newestOnTop === true, frame });
     player = createScenarioPlayer(stage, bubbles, {
       onlyCast: config.onlyCast === true,
       standFirst: config.standFirst === true,

@@ -3,6 +3,7 @@
  *
  * {
  *   children: [{ id, piece: 素材, name, home: ふだんの立つ所 | null, size: 'small' | 'normal' | 'large',
+ *                usual: ふだんのポーズ（VRM の子だけ）,
  *                faces: [{ key, name, piece?, fit?, zoom, shift, parts?, turns? }] }]   … faces[0] は、いつもの顔（通常）
  *             parts: { shut?, half?, open? } … その顔の絵に重ねる、瞬きと口の絵（絵の子だけ）
  *             turns: { left?, right? } … その顔で横を向いた絵（絵の子だけ）。{ key, name, piece, fit, zoom, shift, parts?, flipped?: 裏返して作ったか }
@@ -10,15 +11,24 @@
  *   room: { back: 背景の絵 | null, mode: 'outdoor' | 'indoor', frame: 額縁の絵 | null, width, frameColor, wall: 壁の模様 | null, wallColor,
  *           waiting: 待つ間の窓, face: 待つ間に顔を出す子 | null, icon: 窓の印 | null }
  * }
- * rows: { id, kind: 'say', who, face, words, pos: null なら引き継ぐ, dir: null なら引き継ぐ, now: すぐ現れるか }
+ * rows: { id, kind: 'say', who, face, words, pos: null なら引き継ぐ, dir: null なら引き継ぐ,
+ *       pose: ポーズ（VRM の子だけ）。null なら引き継ぐ, now: すぐ現れるか }
  *     | { id, kind: 'leave', who, now } | { id, kind: 'wait', ms }
  */
 
+import '../src/engine/talks.js';
 import { fitSelf, fitTo } from './fit.js';
 import { Refusal } from './child.js';
 
 export const POSITIONS = { left: '左', center: '中', right: '右' };
 export const DIRECTIONS = { center: '正面', left: '左', right: '右' };
+/** ポーズ。窓が台本を読む時の表を、逆に引く */
+export const POSES = Object.fromEntries(Object.entries(globalThis.kitsuneTalks.poses).map(([name, id]) => [id, name]));
+export const USUAL_POSE = 'usual';
+/** ふだんのポーズに選べる物。手を振り続ける子にはしない */
+export const USUAL_POSES = Object.fromEntries(Object.entries(POSES).filter(([id]) => id !== USUAL_POSE && id !== 'wave'));
+const DOWN = 'down';
+export const canPose = (child) => child.piece.kind === 'vrm';
 export const SLOTS = {
   朝: '5時〜10時', 昼: '10時〜14時', 午後: '14時〜18時', 夕方: '18時〜22時', 夜: '22時〜0時', 深夜: '0時〜5時',
   朝焼け: '日の出の前後。季節で動く', 夕焼け: '日の入りの前後。季節で動く',
@@ -153,7 +163,7 @@ export function renameFace(doc, child, face, raw) {
 // ===== 子 =====
 
 export function addChild(doc, piece) {
-  const child = { id: newId(), piece, name: '', home: null, size: 'normal', faces: [] };
+  const child = { id: newId(), piece, name: '', home: null, size: 'normal', usual: DOWN, faces: [] };
   const key = normalKey(piece.kind);
   child.faces.push({ key, name: NORMAL });
   doc.children.push(child);
@@ -190,13 +200,13 @@ export function removeFace(doc, child, face) {
 /** 素材だけを取り替える。名前と台詞はそのまま。返り値は、元に戻す関数 */
 export function replacePiece(doc, child, piece) {
   const { piece: before, faces, sample } = child;
-  const rows = rowsOf(doc, child).map((row) => [row, row.face, row.dir]);
+  const rows = rowsOf(doc, child).map((row) => [row, row.face, row.dir, row.pose]);
 
   child.faces = sample ? [{ key: faces[0].key, name: faces[0].name }] : [...faces]; // 見本の子から自分の子に替えたら、見本の笑顔と右向きは残さない
   child.sample = false;
   if (piece.kind !== before.kind) {
     child.faces = [{ key: normalKey(piece.kind), name: NORMAL }];
-    for (const [row] of rows) row.dir = null;
+    for (const [row] of rows) row.dir = row.pose = null;
   }
   child.piece = piece;
   giveFaces(doc, child);
@@ -213,7 +223,7 @@ export function replacePiece(doc, child, piece) {
   tidyFaces(doc, child);
   return () => {
     Object.assign(child, { piece: before, faces, sample });
-    for (const [row, face, dir] of rows) Object.assign(row, { face, dir });
+    for (const [row, face, dir, pose] of rows) Object.assign(row, { face, dir, pose });
   };
 }
 
@@ -223,6 +233,7 @@ export function tidyFaces(doc, child) {
     if (row.kind !== 'say' || row.who !== child.id) continue;
     row.face = faceOf(child, row.face).key;
     if (row.dir && !canTurn(child, row.dir)) row.dir = null;
+    if (row.pose && !canPose(child)) row.pose = null;
   }
 }
 
@@ -273,7 +284,7 @@ export function moveHome(doc, child, pos) {
 
 export const newScene = (rows = []) => ({ id: newId(), slot: '', day: '', draft: false, rows });
 export const newSay = (child, more = {}) => ({
-  id: newId(), kind: 'say', who: child.id, face: child.faces[0].key, words: '', pos: null, dir: null, now: false, ...more,
+  id: newId(), kind: 'say', who: child.id, face: child.faces[0].key, words: '', pos: null, dir: null, pose: null, now: false, ...more,
 });
 
 /** 次の台詞の下書き。二人いれば、かわりばんこに */
@@ -288,33 +299,38 @@ export function nextSay(doc, scene, after) {
   return newSay(child, { face: faceOf(child, face).key });
 }
 
-/** 場面を頭からたどる係。行を一つ渡すたびに、その時点の立つ所・向きを答える */
+/** 場面を頭からたどる係。行を一つ渡すたびに、その時点の立つ所・向き・ポーズを答える */
 export function createWalk(doc) {
   const homes = homesOf(doc);
   const at = { left: null, center: null, right: null };
   const last = new Map();
   const placeOf = (who) => Object.keys(at).find((pos) => at[pos] === who);
+  /** いなくなった子は、次に出てくる時、ふだんのポーズに戻っている */
+  const gone = (who) => { if (last.has(who)) last.get(who).pose = USUAL_POSE; };
 
   return {
     /** いま、そこに立っている子 */
     at,
     /** 何も選ばなければ、どこに・どちら向きで立つか */
-    expect: (who) => ({ pos: placeOf(who) ?? last.get(who)?.pos ?? homes.get(who), dir: last.get(who)?.dir ?? 'center' }),
+    expect: (who) => ({ pos: placeOf(who) ?? last.get(who)?.pos ?? homes.get(who), dir: last.get(who)?.dir ?? 'center', pose: last.get(who)?.pose ?? USUAL_POSE }),
     step(row) {
       if (row.kind === 'wait') return {};
       const standing = placeOf(row.who);
       if (row.kind === 'leave') {
         if (standing) at[standing] = null;
+        gone(row.who);
         return { pos: standing, absent: !standing };
       }
       const usual = this.expect(row.who);
       const pos = row.pos ?? usual.pos;
       const dir = row.dir ?? usual.dir;
+      const pose = row.pose ?? usual.pose;
       const swapped = at[pos] !== row.who ? at[pos] : null;
       if (standing) at[standing] = null;
       at[pos] = row.who;
-      last.set(row.who, { pos, dir, face: row.face });
-      return { pos, dir, usual, swapped };
+      if (swapped) gone(swapped);
+      last.set(row.who, { pos, dir, pose, face: row.face });
+      return { pos, dir, pose, usual, swapped };
     },
     faceOf: (who) => last.get(who)?.face,
   };
@@ -334,8 +350,8 @@ export function toJSON(doc) {
   const turnNotes = ({ turns = {} }) => Object.fromEntries(Object.entries(turns).map(([dir, turn]) => [dir, lookNote(turn)]));
   return {
     madoya: 1,
-    children: doc.children.map(({ piece, name, home, size, faces, sample }) => ({
-      file: piece.id, name, home, size, sample: sample === true, parts: partIds(faces[0]), turns: turnNotes(faces[0]),
+    children: doc.children.map(({ piece, name, home, size, usual, faces, sample }) => ({
+      file: piece.id, name, home, size, usual, sample: sample === true, parts: partIds(faces[0]), turns: turnNotes(faces[0]),
       faces: faces.slice(1).map((face) => (face.piece
         ? { name: face.name, ...lookNote(face), turns: turnNotes(face) }
         : { key: face.key, name: face.name })),
@@ -346,8 +362,8 @@ export function toJSON(doc) {
       rows: rows.map((row) => {
         if (row.kind === 'wait') return { kind: 'wait', ms: row.ms };
         if (row.kind === 'leave') return { kind: 'leave', who: index.get(row.who), now: row.now };
-        const { words, pos, dir, now } = row;
-        return { kind: 'say', who: index.get(row.who), face: faceIndex(row), words, pos, dir, now };
+        const { words, pos, dir, pose, now } = row;
+        return { kind: 'say', who: index.get(row.who), face: faceIndex(row), words, pos, dir, pose, now };
       }),
     })),
   };
@@ -413,6 +429,7 @@ export async function fromJSON(raw, getPiece) {
     renameChild(doc, child, one.name);
     child.home = oneOf(POSITIONS, one.home, null);
     child.size = oneOf(SIZES, one.size, 'normal');
+    child.usual = oneOf(USUAL_POSES, one.usual, DOWN);
     child.sample = one.sample === true;
 
     await readParts(child, child.faces[0], one.parts);
@@ -468,6 +485,7 @@ export async function fromJSON(raw, getPiece) {
           words: cleanWords(row.words),
           pos: oneOf(POSITIONS, row.pos, null),
           dir: piece2dir(child, row.dir),
+          pose: canPose(child) ? oneOf(POSES, row.pose, null) : null,
           now: row.now === true,
         }));
       }

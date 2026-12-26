@@ -2,7 +2,7 @@
  * VRM ステージ — Three.js Canvas + CSS吹き出しの二層構成
  *
  * 共通インターフェース:
- *   slots, setCharacter(), setExpression(), setBase(), setLipSync(),
+ *   slots, setCharacter(), setExpression(), setBase(), setPose(), setLipSync(),
  *   getModel(), onFrame(), clear(), destroy()
  */
 
@@ -12,6 +12,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createFader } from './vrm-fader.js';
 import { applyPose, facingSign } from './vrm-pose.js';
 import { clearArms } from './vrm-arms.js';
+import { createHands, USUAL } from './vrm-hands.js';
 import { setupSprings, settleSprings } from './vrm-springs.js';
 import { createLife } from './vrm-life.js';
 import { addLights, fitOutlines, fixBrightShades } from './vrm-light.js';
@@ -57,6 +58,9 @@ const KEEP = 4;
 
 // vrm -> 呼吸・まばたき・視線・表情の係
 const lives = new WeakMap();
+
+// vrm -> ポーズの係
+const hands = new WeakMap();
 
 // vrm -> 揺れものを落ち着かせた場所と向き（用意してから登場するまでの間だけ持つ）
 const settledAt = new WeakMap();
@@ -209,11 +213,11 @@ export async function createVRMStage(containerEl, worldConfig) {
     VRMUtils.removeUnnecessaryVertices(vrm.scene);
     tops.set(vrm, new THREE.Box3().setFromObject(vrm.scene, true).max.y);
     const rest = applyPose(vrm, worldConfig.characters[id].pose);
-    lives.set(vrm, createLife(vrm, rest, { mouthSpeed: worldConfig.mouthSpeed }));
-
     setupSprings(vrm);
     settleSprings(vrm);
     clearArms(vrm);
+    hands.set(vrm, createHands(vrm, worldConfig.characters[id].usualPose));
+    lives.set(vrm, createLife(vrm, rest, hands.get(vrm), { mouthSpeed: worldConfig.mouthSpeed }));
     fixBrightShades(vrm);
     return vrm;
   }
@@ -272,14 +276,16 @@ export async function createVRMStage(containerEl, worldConfig) {
     fitOutlines(vrm, camera, containerEl.clientHeight, worldConfig.outline);
   }
 
+  /** 揺れものが落ち着いた時の控え */
+  const placeOf = (vrm) => `${vrm.scene.position.x} ${vrm.scene.rotation.y} ${hands.get(vrm).pose}`;
+
   function placeSlot(pos) {
     const { vrm } = slots[pos];
     if (!vrm) return;
     layoutSlot(pos);
 
-    // 用意した時と同じ場所・向きなら、揺れものはもう落ち着いている
-    const place = `${vrm.scene.position.x} ${vrm.scene.rotation.y}`;
-    if (settledAt.get(vrm) !== place) settleSprings(vrm);
+    // 用意した時と同じ場所・向き・ポーズなら、揺れものはもう落ち着いている
+    if (settledAt.get(vrm) !== placeOf(vrm)) settleSprings(vrm);
     settledAt.delete(vrm);
   }
 
@@ -287,11 +293,12 @@ export async function createVRMStage(containerEl, worldConfig) {
    * 見えない所で一度描いて、絵や形を描画の係へ渡し終えておく。
    * 普段の画布とフェード用の画布では支度が別なので、両方で描く。
    */
-  function warmUp(vrm, { position, base }) {
+  function warmUp(vrm, { position, base, pose }) {
+    hands.get(vrm).set(pose, position, true);
     vrm.scene.rotation.y = (BASE_ROTATION[base || 'center'] ?? 0) + facingOffset(vrm);
     vrm.scene.position.set(slotX(position), 0, 0);
     settleSprings(vrm);
-    settledAt.set(vrm, `${vrm.scene.position.x} ${vrm.scene.rotation.y}`);
+    settledAt.set(vrm, placeOf(vrm));
 
     scene.add(vrm.scene);
     fader.set(vrm, 0);
@@ -375,8 +382,8 @@ export async function createVRMStage(containerEl, worldConfig) {
   return {
     slots,
 
-    /** 場面が始まる前に、出番の子を読み込んで支度しておく。entries: [{ character, position, base }]。返り値は、用意できなかった子 */
-    async prepare(entries) {
+    /** 場面が始まる前に、出番の子を読み込んで支度しておく。entries: [{ character, position, base, pose }]。scenes: 場面の指示の全部。返り値は、用意できなかった子 */
+    async prepare(entries, scenes = entries) {
       const first = new Map();
       for (const e of entries) if (!first.has(e.character)) first.set(e.character, e);
       await forget(new Set(first.keys()));
@@ -403,10 +410,15 @@ export async function createVRMStage(containerEl, worldConfig) {
         if (!vrm.scene.parent) warmUp(vrm, entry);
         await new Promise((resolve) => setTimeout(resolve)); // 一人ごとに息をつく
       }
+
+      // ポーズをとる場面なら、手の触れる所を先に量っておく
+      if (scenes.some((cmd) => cmd.pose && cmd.pose !== USUAL)) {
+        for (const [vrm] of ready) hands.get(vrm).prepare();
+      }
       return missing;
     },
 
-    async setCharacter(pos, { character, base, expression, transition }) {
+    async setCharacter(pos, { character, base, expression, pose, transition }) {
       const slot = slots[pos];
       if (!slot) return;
 
@@ -454,6 +466,7 @@ export async function createVRMStage(containerEl, worldConfig) {
         slot.turn = { angle: BASE_ROTATION[base || 'center'] ?? 0, speed: 0 };
         vrm.scene.rotation.y = slot.turn.angle + facingOffset(vrm);
         lives.get(vrm).setExpression(expression || 'neutral', true);
+        hands.get(vrm).set(pose, pos, true);
 
         // フェードイン用の透明度
         fader.set(vrm, isInstant ? 1 : 0);
@@ -480,6 +493,9 @@ export async function createVRMStage(containerEl, worldConfig) {
         slot.expression = expression;
         lives.get(slot.vrm).setExpression(expression);
       }
+
+      // ポーズ更新
+      if (pose && slot.vrm) hands.get(slot.vrm).set(pose, pos);
     },
 
     setExpression(pos, name) {
@@ -493,6 +509,12 @@ export async function createVRMStage(containerEl, worldConfig) {
       const slot = slots[pos];
       if (!slot?.vrm) return;
       slot.base = base;
+    },
+
+    /** 手のしぐさ（vrm-hands.js の名前）。USUAL で、その子のふだんのポーズに戻る */
+    setPose(pos, name) {
+      const slot = slots[pos];
+      if (slot?.vrm) hands.get(slot.vrm).set(name, pos);
     },
 
     setLipSync(pos, value) {

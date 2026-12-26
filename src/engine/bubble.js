@@ -15,6 +15,7 @@ const FACE_HEIGHT = 16; // 頭のてっぺんから、あごまで
 const HEAD_GAP = 3; // 頭のてっぺんから、吹き出しの下まで（舞台の BUBBLE_GAP と同じ）
 const USUAL_BOTTOM = 55; // 舞台が高さを決めない時の、吹き出しの下（window.css と同じ）
 const ALONE_WIDTH = 88; // 一人の時に、書いた通りの改行で見せるために広げてよい幅（ふだんは window.css の 75）
+const FRAME_GAP = 1; // 額縁の絵の内側の縁から、吹き出しまで
 const TAIL_INSET = 4; // しっぽが、吹き出しの角の丸みに掛からない所
 
 /** セリフを、改行も含めて書き込む */
@@ -22,8 +23,8 @@ function write(bubbleEl, text) {
   bubbleEl.append(...text.split('\n').flatMap((line, i) => (i ? [document.createElement('br'), line] : [line])));
 }
 
-/** newestOnTop: true なら、隣と重なった時に、あとから喋った子の吹き出しが手前に来る */
-export function createBubbleManager(stage, { newestOnTop } = {}) {
+/** newestOnTop: true なら、隣と重なった時に、あとから喋った子の吹き出しが手前に来る。frame: 額縁の絵の縁（frame.js）。あれば、その内側に置く */
+export function createBubbleManager(stage, { newestOnTop, frame } = {}) {
   let turn = 0;
   let spoken = []; // 吹き出しが出ている position。新しい順
   const typewriters = {}; // position -> current interval ID
@@ -49,6 +50,17 @@ export function createBubbleManager(stage, { newestOnTop } = {}) {
   const stageOf = (bubbleEl) => bubbleEl.closest('.kitsune-stage');
   const bottomOf = (slot) => parseFloat(slot.bubbleEl.style.bottom) || USUAL_BOTTOM;
   const rooms = {}; // position -> 吹き出しを置いてよい横の範囲 [左, 右]
+
+  /** 額縁の絵に隠れない横の範囲。縁が無い側は、窓の端まで使う */
+  function insideFrame(bottom, top) {
+    const [from, to] = frame?.sides(bottom, top) ?? [0, 100];
+    return [from && from + FRAME_GAP, to < 100 ? to - FRAME_GAP : 100];
+  }
+  /** 額縁の絵の上の縁に隠れる分 */
+  function frameTop(from, to) {
+    const thick = frame?.top(from, to) ?? 0;
+    return thick && thick + FRAME_GAP;
+  }
 
   /** 頭の真上を中心に置く。窓（と、置いてよい範囲）からはみ出す分だけ横へずらし、しっぽは頭を指したままにする */
   function place(position) {
@@ -79,16 +91,20 @@ export function createBubbleManager(stage, { newestOnTop } = {}) {
     const bottom = bottomOf(stage.slots[position]);
 
     write(bubbleEl, text);
+    const heightNow = () => bottom + bubbleEl.offsetHeight * percent;
+    const inner = insideFrame(bottom, heightNow());
+    rooms[position] = inner;
+    const widest = Math.min(ALONE_WIDTH, inner[1] - inner[0]);
     if (!Object.entries(stage.slots).some(([pos, { character }]) => pos !== position && character)) {
       bubbleEl.style.maxWidth = 'none';
-      bubbleEl.style.maxWidth = bubbleEl.offsetWidth * percent <= ALONE_WIDTH ? `${ALONE_WIDTH}cqw` : '';
+      bubbleEl.style.maxWidth = bubbleEl.offsetWidth * percent <= widest ? `${widest}cqw` : '';
     }
     place(position);
     const head = HEAD_X[position];
-    const top = bottom + bubbleEl.offsetHeight * percent;
+    const top = heightNow();
     const width = bubbleEl.offsetWidth * percent;
-    const left = Math.max(0, Math.min(head - width / 2, 100 - width));
-    const room = [0, 100];
+    const left = Math.max(inner[0], Math.min(head - width / 2, inner[1] - width));
+    const room = [...inner];
     let covers = false;
     for (const [pos, slot] of Object.entries(stage.slots)) {
       if (pos === position || !slot.character) continue;
@@ -101,7 +117,7 @@ export function createBubbleManager(stage, { newestOnTop } = {}) {
     }
     if (covers) {
       bubbleEl.style.maxWidth = `${room[1] - room[0]}cqw`;
-      if (bottom + bubbleEl.offsetHeight * percent <= 100) rooms[position] = room;
+      if (heightNow() <= 100 - frameTop(...room)) rooms[position] = room;
       else bubbleEl.style.maxWidth = '';
     }
     bubbleEl.textContent = '';
@@ -123,7 +139,9 @@ export function createBubbleManager(stage, { newestOnTop } = {}) {
     const view = bubbleEl.closest('.kitsune-stage')?.getBoundingClientRect();
     if (!view) return;
     const box = bubbleEl.getBoundingClientRect();
-    const down = Math.min(view.top - box.top, view.bottom - box.bottom);
+    const percent = 100 / view.width;
+    const hidden = frameTop((box.left - view.left) * percent, (box.right - view.left) * percent) / percent;
+    const down = Math.min(view.top + hidden - box.top, view.bottom - box.bottom);
     if (down > 0) bubbleEl.style.marginBottom = `${-down}px`;
   }
 
@@ -213,11 +231,12 @@ export function createBubbleManager(stage, { newestOnTop } = {}) {
     },
 
     /** トーク終了後10秒で全吹き出しをフェードアウト */
-    scheduleAllClear() {
+    scheduleAllClear(onClear) {
       if (clearTimer) {
         clearTimeout(clearTimer);
       }
       clearTimer = setTimeout(() => {
+        onClear?.();
         for (const pos of Object.keys(stage.slots)) {
           const slot = stage.slots[pos];
           slot.bubbleEl.style.transition = 'opacity 500ms ease';

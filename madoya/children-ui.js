@@ -1,7 +1,7 @@
 /** 「子を立たせる」の札 — 名前・大きさ・表情の絵・立つ所 */
 
 import {
-  homesOf, LIMITS, moveHome, POSITIONS, PARTS, removeFace, renameChild, renameFace, setPart, setTurn, SIZES, TURNS, turnsOf,
+  homesOf, LIMITS, moveHome, POSITIONS, PARTS, removeFace, renameChild, renameFace, setPart, setTurn, SIZES, TURNS, turnsOf, USUAL_POSES,
 } from './doc.js';
 import { button, field, filePicker, fold, h, select } from './ui.js';
 
@@ -43,6 +43,10 @@ function card(doc, child, urlOf, act) {
         field('名前', name),
         picture && field('大きさ', select(`${k}:大きさ`, Object.entries(SIZES), child.size, (size) => {
           child.size = size;
+          act.changed();
+        })),
+        !picture && field('ふだんのポーズ', select(`${k}:ふだん`, Object.entries(USUAL_POSES), child.usual, (usual) => {
+          child.usual = usual;
           act.changed();
         })))),
     child.piece.notes.map((note) => h('p', { class: 'note' }, note)),

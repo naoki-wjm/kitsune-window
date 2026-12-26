@@ -16,7 +16,7 @@ const wordsIn = (doc) => told(doc).reduce((n, { says }) => n + says.length, 0);
 
 /** いつもと違う所が、どこかにあるか */
 const varied = (doc) => told(doc).some(({ scene, says }) => scene.slot || scene.day
-  || says.some((row) => row.pos || row.dir || row.face !== doc.children.find((child) => child.id === row.who)?.faces[0].key));
+  || says.some((row) => row.pos || row.dir || row.pose || row.face !== doc.children.find((child) => child.id === row.who)?.faces[0].key));
 
 const STEPS = [
   ['子を一人、立たせる', (doc) => doc.children.length > 0],

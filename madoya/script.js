@@ -7,8 +7,8 @@
 
 import '../src/engine/talks.js';
 import {
-  anyTurns, canTurn, childOf, cleanDay, cleanWords, createWalk, DIRECTIONS, faceOf, homesOf, kindOf, LIMITS, MONTHS, newId, newSay, newScene,
-  POSITIONS, SLOTS, WEEKDAYS,
+  anyTurns, canPose, canTurn, childOf, cleanDay, cleanWords, createWalk, DIRECTIONS, faceOf, homesOf, kindOf, LIMITS, MONTHS, newId, newSay, newScene,
+  POSES, POSITIONS, SLOTS, USUAL_POSE, WEEKDAYS,
 } from './doc.js';
 import { standing } from './stand.js';
 
@@ -48,7 +48,7 @@ function writeScene(doc, scene) {
   const lines = [];
   const at = [];
   for (const row of scene.rows) {
-    const { pos, dir, absent } = walk.step(row);
+    const { pos, dir, pose, usual, absent } = walk.step(row);
     at.push(lines.length);
     if (row.kind === 'wait') {
       lines.push(`待機：${row.ms}`);
@@ -57,7 +57,9 @@ function writeScene(doc, scene) {
     } else {
       const child = childOf(doc, row.who);
       const words = cleanWords(row.words).split('\n').join('\n　');
-      lines.push(`${POSITIONS[pos]}：${row.now ? '即・' : ''}${child.name}：${DIRECTIONS[canTurn(child, dir) ? dir : 'center']}：${faceOf(child, row.face).name}：${words}`);
+      // ふだんのポーズのままなら、ポーズは書かない
+      const posing = canPose(child) && (pose !== USUAL_POSE || usual.pose !== USUAL_POSE) ? `・${POSES[pose]}` : '';
+      lines.push(`${POSITIONS[pos]}：${row.now ? '即・' : ''}${child.name}：${DIRECTIONS[canTurn(child, dir) ? dir : 'center']}${posing}：${faceOf(child, row.face).name}：${words}`);
     }
   }
   const when = [scene.slot, scene.day].filter(Boolean).join('・') || ANY;
@@ -88,7 +90,8 @@ export function scriptText(doc) {
 // 【${ANY}】は、【朝】【昼】【午後】【夕方】【夜】【深夜】【朝焼け】【夕焼け】【月曜日】【12月】【12/24】【朝・月曜日】などに替えられます。
 //
 // 立つ所: ${Object.values(POSITIONS).join('・')}
-// 向き: ${Object.entries(DIRECTIONS).filter(([dir]) => doc.children.some((child) => canTurn(child, dir))).map(([, name]) => name).join('・')}${kindOf(doc) === 'png' && anyTurns(doc) ? '（その向きの絵が無い子は、正面のまま）' : ''}
+// 向き: ${Object.entries(DIRECTIONS).filter(([dir]) => doc.children.some((child) => canTurn(child, dir))).map(([, name]) => name).join('・')}${kindOf(doc) === 'png' && anyTurns(doc) ? '（その向きの絵が無い子は、正面のまま）' : ''}${kindOf(doc) === 'vrm' ? `
+// ポーズ: ${Object.values(POSES).join('・')}（「正面・腰に手」のように、向きの後ろに足します。次に書くまで続き、「普段」で、その子のふだんのポーズに戻ります）` : ''}
 // 名前と、選べる顔:
 ${faces}
 //
@@ -105,7 +108,7 @@ export const talksOf = (doc) => compile(scenesText(doc, { drafts: false }), defi
 /** 場面の途中から流す時の、その時点の顔ぶれ。窓が台本を読む時と同じ決まりでたどる */
 function castBefore(commands, until) {
   const at = {};
-  const place = ({ position, character, base, expression }) => {
+  const place = ({ position, character, base, expression, pose }) => {
     if (!position) return;
     if (character === 'empty') { delete at[position]; return; }
     const same = at[position] && (!character || at[position].character === character);
@@ -116,6 +119,7 @@ function castBefore(commands, until) {
     }
     if (base) at[position].base = base;
     if (expression) at[position].expression = expression;
+    if (pose) at[position].pose = pose;
   };
   commands.slice(0, until).forEach(place);
   // これから喋る子は、出てくるのを待たずに立っていてもらう
@@ -180,7 +184,7 @@ const plain = (error) => error
   .replace(/書式エラー/, '「立つ所：名前：向き：顔：言葉」の形になっていません')
   .replace(/未定義の配置「(.*)」/s, '立つ所「$1」が分かりません（左・中・右のどれかです）')
   .replace(/未定義のキャラクター「(.*)」/s, '「$1」という名前の子がいません')
-  .replace(/未定義の向き「(.*)」/s, '向き「$1」が分かりません（正面・左・右のどれかです）')
+  .replace(/未定義の向き「(.*)」/s, '向き「$1」が分かりません（正面・左・右のどれかです。VRM の子は「正面・腰に手」のように、ポーズも足せます）')
   .replace(/未定義の表情「(.*)」/s, '「$1」という顔がありません');
 
 /** 貼られた台本を読む。{ scenes, errors: [「n行目: …」] } */
@@ -220,7 +224,8 @@ export function readScript(doc, raw) {
     }
 
     const walk = createWalk(doc);
-    for (const { wait, position, character, base, expression, transition, text: words } of talk.scenes) {
+    if (kindOf(doc) !== 'vrm' && talk.scenes.some(({ pose }) => pose)) trouble(line, 'この場面のポーズ（「腰に手」など）は、VRM の子だけがとれるので外しました');
+    for (const { wait, position, character, base, expression, pose: posed, transition, text: words } of talk.scenes) {
       const now = transition === 'instant';
       if (wait != null) {
         if (wait > LIMITS.wait) trouble(line, 'この場面の「待機」が長すぎるので、10分にしました');
@@ -249,11 +254,13 @@ export function readScript(doc, raw) {
       if (words && [...words].length > LIMITS.words) trouble(line, `この場面に、長すぎる言葉があります。${LIMITS.words}字までで切りました`);
       const asked = base ?? (same ? usual.dir : 'center');
       const dir = canTurn(child, asked) ? asked : 'center';
+      const pose = canPose(child) ? posed ?? (same ? usual.pose : USUAL_POSE) : USUAL_POSE;
       const row = newSay(child, {
         face: (face ?? child.faces[0]).key,
         words: cleanWords(words),
         pos: position === usual.pos ? null : position,
         dir: dir === usual.dir ? null : dir,
+        pose: pose === usual.pose ? null : pose,
         now,
       });
       walk.step(row);
