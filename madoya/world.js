@@ -2,7 +2,7 @@
  * 書き出す世界を作る係 — 設定・台本・名前の対応表・案内
  */
 
-import { anyTurns, FRAMES, homesOf, kindOf, picturesOf, plainRoom, TURNS } from './doc.js';
+import { anyTurns, FRAMES, homesOf, isCrowd, kindOf, picturesOf, plainRoom, TURNS } from './doc.js';
 import { defineText, faceIds, idOf, scriptText } from './script.js';
 
 /** 背景・額縁・壁。はじめのままの所は書かない（窓の決まりに任せる） */
@@ -163,7 +163,7 @@ export async function worldFiles(doc, icon) {
     pieces.set(`${folder}/${name}`, piece);
     return `${folder}/${name}`;
   };
-  const title = `${doc.children.map((child) => child.name).join('と')}の窓`;
+  const title = `${doc.children.slice(0, 3).map((child) => child.name).join('と')}${isCrowd(doc) ? 'たち' : ''}の窓`;
   const config = worldConfig(doc, address, title);
   return [
     { name: 'readme.txt', data: forNotepad(README(kindOf(doc))) },

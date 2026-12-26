@@ -37,7 +37,10 @@ export const WEEKDAYS = ['月曜日', '火曜日', '水曜日', '木曜日', '�
 export const MONTHS = Array.from({ length: 12 }, (_, i) => `${i + 1}月`);
 export const SIZES = { small: '小さめ', normal: 'ふつう', large: '大きめ' };
 
-export const LIMITS = { children: 3, faces: 24, scenes: 200, rows: 200, words: 2000, wait: 600000 };
+/** 迎えられる人数。一度に立つのは三人までで、場面ごとに入れ替わる。VRM は一人ずつが重いので、少なめ */
+export const CHILDREN = { png: 8, vrm: 5 };
+const STAGE = 3; // 一度に立てる人数（左・中・右）
+export const LIMITS = { children: Math.max(...Object.values(CHILDREN)), faces: 24, scenes: 200, rows: 200, words: 2000, wait: 600000 };
 export const NORMAL = '通常';
 export const normalKey = (kind) => (kind === 'vrm' ? 'neutral' : 'normal');
 
@@ -249,13 +252,22 @@ export function removeChild(doc, child) {
 
 const PLACES = [[], ['center'], ['left', 'right'], ['left', 'center', 'right']];
 
+/** 全員が一度に立てる人数を超えているか。超えていれば、ふだん立つ所が同じ子がいてもよい */
+export const isCrowd = (doc) => doc.children.length > STAGE;
+
 /** 選ばれた所はそのまま、残りの子は空いている所へ。一人の時は真ん中 */
 function settleHomes(doc) {
-  if (doc.children.length < 2) for (const child of doc.children) child.home = null;
+  if (isCrowd(doc)) return;
+  const taken = new Set();
+  for (const child of doc.children) {
+    if (doc.children.length < 2 || taken.has(child.home)) child.home = null; // 人が減って、同じ所の子だけが残った時も
+    if (child.home) taken.add(child.home);
+  }
 }
 
 /** 子の id -> ふだんの立つ所 */
 export function homesOf(doc) {
+  if (isCrowd(doc)) return crowdHomes(doc);
   const free = new Set(PLACES[doc.children.length]);
   const homes = new Map();
   for (const { id, home } of doc.children) {
@@ -270,9 +282,35 @@ export function homesOf(doc) {
   return homes;
 }
 
-/** ふだんの立つ所を変える。先に誰かいれば、入れ替わる */
+/** 大勢の時は、いる子の少ない所から順に */
+function crowdHomes(doc) {
+  const count = { left: 0, center: 0, right: 0 };
+  for (const { home } of doc.children) if (home) count[home]++;
+  return new Map(doc.children.map(({ id, home }) => {
+    if (home) return [id, home];
+    const place = Object.keys(count).reduce((a, b) => (count[b] < count[a] ? b : a));
+    count[place]++;
+    return [id, place];
+  }));
+}
+
+/** 全員が一度に立てない時の顔ぶれ。同じ所の子は、先の子だけ。first があれば、その子は必ず入れる */
+export function castOf(doc, first) {
+  if (!isCrowd(doc)) return doc.children;
+  const homes = homesOf(doc);
+  const cast = new Map(first ? [[homes.get(first.id), first]] : []);
+  for (const child of doc.children) if (!cast.has(homes.get(child.id))) cast.set(homes.get(child.id), child);
+  return doc.children.filter((child) => cast.get(homes.get(child.id)) === child);
+}
+
+/** ふだんの立つ所を変える。先に誰かいれば、入れ替わる（大勢の時は、同じ所のまま） */
 export function moveHome(doc, child, pos) {
   const homes = homesOf(doc);
+  if (isCrowd(doc)) {
+    for (const c of doc.children) c.home = homes.get(c.id);
+    child.home = pos;
+    return;
+  }
   const other = doc.children.find((c) => c !== child && homes.get(c.id) === pos);
   const from = homes.get(child.id);
   for (const c of doc.children) c.home = homes.get(c.id);
@@ -307,12 +345,18 @@ export function createWalk(doc) {
   const placeOf = (who) => Object.keys(at).find((pos) => at[pos] === who);
   /** いなくなった子は、次に出てくる時、ふだんのポーズに戻っている */
   const gone = (who) => { if (last.has(who)) last.get(who).pose = USUAL_POSE; };
+  /** 前にいた所か、ふだんの所。大勢の時は、そこに誰かいれば空いている所へ。どこも空いていなければ、入れ替わる */
+  const seatOf = (who) => {
+    const seat = last.get(who)?.pos ?? homes.get(who);
+    if (!isCrowd(doc) || !at[seat]) return seat;
+    return Object.keys(at).find((pos) => !at[pos]) ?? seat;
+  };
 
   return {
     /** いま、そこに立っている子 */
     at,
     /** 何も選ばなければ、どこに・どちら向きで立つか */
-    expect: (who) => ({ pos: placeOf(who) ?? last.get(who)?.pos ?? homes.get(who), dir: last.get(who)?.dir ?? 'center', pose: last.get(who)?.pose ?? USUAL_POSE }),
+    expect: (who) => ({ pos: placeOf(who) ?? seatOf(who), dir: last.get(who)?.dir ?? 'center', pose: last.get(who)?.pose ?? USUAL_POSE }),
     step(row) {
       if (row.kind === 'wait') return {};
       const standing = placeOf(row.who);
@@ -420,14 +464,16 @@ export async function fromJSON(raw, getPiece) {
       face.turns = { ...face.turns, [dir]: turn };
     }
   };
+  const homes = [];
   const faceKeys = new Map(); // 子の番号 -> 表情の番号 -> key
 
   for (const one of list(raw.children, LIMITS.children)) {
     const piece = await getPiece(one.file);
     if (kindOf(doc) && piece.kind !== kindOf(doc)) throw new Refusal('この控えは、中身が食い違っています。');
+    if (doc.children.length >= CHILDREN[piece.kind]) break;
     const child = addChild(doc, piece);
     renameChild(doc, child, one.name);
-    child.home = oneOf(POSITIONS, one.home, null);
+    homes.push(oneOf(POSITIONS, one.home, null));
     child.size = oneOf(SIZES, one.size, 'normal');
     child.usual = oneOf(USUAL_POSES, one.usual, DOWN);
     child.sample = one.sample === true;
@@ -462,8 +508,7 @@ export async function fromJSON(raw, getPiece) {
   doc.room.waiting = oneOf(WAITINGS, room.waiting, 'mist');
   for (const key of ['frameColor', 'wallColor']) if (/^#[\da-f]{6}$/i.test(room[key])) doc.room[key] = room[key];
 
-  const homes = doc.children.map((child) => child.home).filter(Boolean);
-  if (new Set(homes).size < homes.length) for (const child of doc.children) child.home = null;
+  doc.children.forEach((child, i) => { child.home = homes[i]; }); // 人数がそろってから。途中では、同じ所の子を見分けられない
   settleHomes(doc);
 
   for (const one of list(raw.scenes, LIMITS.scenes)) {
@@ -511,7 +556,7 @@ export function picturesOf(doc, child) {
   const { width, height, margin } = child.piece;
   const wide = width * (1 - margin.left - margin.right);
   const tall = height * (1 - margin.top - margin.bottom);
-  let unit = Math.min(TALLEST / tall, WIDEST[doc.children.length] / wide) * BIGNESS[child.size]; // 「通常」の絵の 1 画素の大きさ
+  let unit = Math.min(TALLEST / tall, WIDEST[Math.min(doc.children.length, STAGE)] / wide) * BIGNESS[child.size]; // 「通常」の絵の 1 画素の大きさ
 
   const looks = looksOf(child).map((face) => {
     const piece = face.piece ?? child.piece;

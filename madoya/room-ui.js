@@ -46,7 +46,7 @@ export function roomCards(doc, urlOf, act) {
         field('太さ', select('飾り:太さ', Object.entries(FRAMES).map(([key, { name }]) => [key, name]), room.width, (width) => { room.width = width; act.changed(); })),
         room.width !== 'none' && color('frameColor', '色')),
       spot('frame', '額縁の絵'),
-      h('p', { class: 'small' }, '額縁の絵は、真ん中が透けた真四角の物を使います。子や吹き出しの手前に重なります。')),
+      h('p', { class: 'small' }, '額縁の絵は、真ん中が透けた真四角の物を使います。子の手前に重なり、吹き出しは額縁の内側に出ます。')),
     card('wall', 'まわりの壁',
       h('div', { class: 'fields' }, color('wallColor', '色')),
       spot('wall', '模様の絵'),

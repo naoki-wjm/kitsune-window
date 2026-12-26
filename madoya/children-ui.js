@@ -15,6 +15,7 @@ const PICTURES = '.png,.webp,.jpg,.jpeg';
  *   takePart(child, face, part, files, dir?) … 瞬きや口の絵を受け取る
  *   takeTurn(child, face, dir, files) … 横を向いた絵を受け取る
  *   flip(child, face, dir) … 正面の絵を裏返して、横を向いた絵にする
+ *   lighten(child) … VRM を軽くした写しに替える
  *   takeFaces(child, files) / replace(child, files) / remove(child)
  */
 export function childCards(doc, urlOf, act) {
@@ -24,6 +25,7 @@ export function childCards(doc, urlOf, act) {
 function card(doc, child, urlOf, act) {
   const k = child.id;
   const picture = child.piece.kind === 'png';
+  const seen = { child, face: child.faces[0] }; // 大勢の時は、いじっている子が見本の窓に居るとは限らない
   const name = h('input', {
     type: 'text', k: `${k}:名前`, maxLength: 40, autocomplete: 'off', value: child.name,
     on: {
@@ -43,26 +45,46 @@ function card(doc, child, urlOf, act) {
         field('名前', name),
         picture && field('大きさ', select(`${k}:大きさ`, Object.entries(SIZES), child.size, (size) => {
           child.size = size;
-          act.changed();
+          act.changed(seen);
         })),
         !picture && field('ふだんのポーズ', select(`${k}:ふだん`, Object.entries(USUAL_POSES), child.usual, (usual) => {
           child.usual = usual;
-          act.changed();
+          act.changed(seen);
         })))),
     child.piece.notes.map((note) => h('p', { class: 'note' }, note)),
     picture && partList(child, child.faces[0], urlOf, act),
     picture && turnList(doc, child, child.faces[0], urlOf, act),
     picture ? faceList(doc, child, urlOf, act) : h('p', { class: 'small' }, `選べる顔: ${child.faces.map((f) => f.name).join('・')}`),
+    !picture && weight(child, act),
     fold(`${k}:ほか`, '立つ所・取り替え・外す',
       doc.children.length > 1 && field('ふだん立つ所', select(`${k}:立つ所`, Object.entries(POSITIONS), homesOf(doc).get(child.id), (pos) => {
         moveHome(doc, child, pos);
-        act.changed();
+        act.changed(seen);
       })),
       h('div', { class: 'buttons' },
         filePicker(picture ? '通常の絵を取り替える' : 'VRM を取り替える', `${k}:取り替え`,
           picture && doc.children.length > 1 ? PICTURES : null, (files) => act.replace(child, files)),
         button('この子を外す', `${k}:外す`, () => act.remove(child), { class: 'plain' })),
       h('p', { class: 'small' }, '取り替えても、名前と台詞はそのまま残ります。')));
+}
+
+const MB = (blob) => `${(blob.size / 1048576).toFixed(1)}MB`;
+
+/** VRM の重さと、軽くするボタン。改変を禁じている子は、軽くしない */
+function weight(child, act) {
+  const { blob, light, terms } = child.piece;
+  if (light) return h('p', { class: 'small' }, `重さ: ${MB(blob)}（軽くしてあります）`);
+  const k = `${child.id}:重さ`;
+  if (terms.change === 'no') {
+    return fold(k, `重さ: ${MB(blob)}`,
+      h('p', { class: 'small' }, 'この子には「改変禁止」と書かれているので、軽くすることはできません。自分で作った子なら、改変を許す設定で書き出し直すと、軽くできます。'));
+  }
+  return fold(k, `重さ: ${MB(blob)}（軽くできます）`,
+    h('p', { class: 'small' }, '見た目をほとんど変えずに、窓に入れる写しだけを軽くします。中の絵の形式を変え、動かない所の情報を省きます。手元の VRM ファイルは変わりません。'),
+    terms.change === 'keep' && h('p', { class: 'note' }, 'この子には「改変はよいが、変えた物を配るのはだめ」と書かれています。窓を公開すると、軽くした写しも、見に来た人が保存できる状態になります。自分の子か、作者が許している時だけにしてください。'),
+    terms.change === 'unsaid' && h('p', { class: 'note' }, '改変してよいかは、この子の中には書かれていません。人からもらった子の時は、作者の利用規約を確かめてください。'),
+    h('p', { class: 'small' }, '軽くした写しは、ほかのソフトでは開けないことがあります。元に戻す時は、「VRM を取り替える」で元のファイルを選んでください。'),
+    button('軽くする', `${k}:軽く`, () => act.lighten(child)));
 }
 
 /** その顔の、瞬きと口の絵。dir があれば、横を向いた時の物 */

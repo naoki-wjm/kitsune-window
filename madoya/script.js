@@ -7,7 +7,7 @@
 
 import '../src/engine/talks.js';
 import {
-  anyTurns, canPose, canTurn, childOf, cleanDay, cleanWords, createWalk, DIRECTIONS, faceOf, homesOf, kindOf, LIMITS, MONTHS, newId, newSay, newScene,
+  anyTurns, canPose, canTurn, castOf, childOf, cleanDay, cleanWords, createWalk, DIRECTIONS, faceOf, homesOf, kindOf, LIMITS, MONTHS, newId, newSay, newScene,
   POSES, POSITIONS, SLOTS, USUAL_POSE, WEEKDAYS,
 } from './doc.js';
 import { standing } from './stand.js';
@@ -144,13 +144,14 @@ export function previewTalk(doc, scene, from = 0) {
   };
 }
 
-/** 全員に、黙って立ってもらう。look { child, face, dir? } があれば、その子はその顔で、その向きで */
+/** 立てるだけの子に、黙って立ってもらう。look { child, face, dir? } があれば、その子はその顔で、その向きで */
 export function standTalk(doc, look) {
   const homes = homesOf(doc);
   const ids = faceIds(doc);
-  const cast = Object.fromEntries(doc.children.map((child) => [idOf(doc, child), { home: homes.get(child.id) }]));
+  const children = castOf(doc, look?.child);
+  const cast = Object.fromEntries(children.map((child) => [idOf(doc, child), { home: homes.get(child.id) }]));
   const scenes = standing(cast).map((command, i) => {
-    const child = doc.children[i];
+    const child = children[i];
     const face = look?.child === child ? look.face : child.faces[0];
     return { ...command, expression: ids.get(face.name), ...(look?.child === child && look.dir && { base: look.dir }) };
   });

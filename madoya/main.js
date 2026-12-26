@@ -7,9 +7,9 @@
 
 import './madoya.css';
 import { createPlaces } from '../src/engine/places.js';
-import { checkFiles, mirrored, readPiece, Refusal, squared } from './child.js';
+import { checkFiles, lightened, mirrored, readPiece, Refusal, squared } from './child.js';
 import {
-  addChild, addFace, childOf, decorate, kindOf, LIMITS, newDoc, PARTS, piecesOf, removeChild, replacePiece, rowsOf, setFlipped, setPart, setTurn, tidyFaces, TURNS,
+  addChild, addFace, childOf, CHILDREN, decorate, kindOf, LIMITS, newDoc, PARTS, piecesOf, removeChild, replacePiece, rowsOf, setFlipped, setPart, setTurn, tidyFaces, TURNS,
 } from './doc.js';
 import { previewTalk, readScript, scenesText, standTalk } from './script.js';
 import { worldFiles } from './world.js';
@@ -168,6 +168,7 @@ const actions = {
   takeRoom: (spot, files) => takeRoom(spot, files),
   takePart: (child, face, part, files, dir) => takePart(child.id, face.key, part, files, dir),
   takeTurn: (child, face, dir, files) => takeTurn(child.id, face.key, dir, files),
+  lighten: (child) => lighten(child.id),
   flip: (child, face, dir) => flip(child.id, face.key, dir),
   tryWaiting() {
     if (sample.tryWaiting(doc.room)) $('sample').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -192,10 +193,11 @@ const actions = {
 
 function drawChildren() {
   refill($('children'), () => childCards(doc, sample.urlOf, actions));
+  drawWeight();
   const { length } = doc.children;
-  $('drop').hidden = length >= LIMITS.children;
+  $('drop').hidden = length >= CHILDREN[kindOf(doc) ?? 'png'];
   $('mihon').hidden = length > 0;
-  $('drop-title').textContent = length ? 'もう一人立たせるなら、ここに落としてください。' : 'ここに、VRM か立ち絵を落としてください。';
+  $('drop-title').textContent = length ? `もう一人${length < 3 ? '立たせる' : '迎える'}なら、ここに落としてください。` : 'ここに、VRM か立ち絵を落としてください。';
 }
 
 function drawScenes(focus) {
@@ -263,6 +265,43 @@ function take(files, { hasFolder, ...to } = {}) {
     }
   });
   return queue;
+}
+
+/** VRM を、軽くした写しに替える。立てなければ、元のまま */
+function lighten(childId) {
+  const mine = epoch;
+  queue = queue.then(async () => {
+    const child = childOf(doc, childId);
+    if (mine !== epoch || child?.piece.kind !== 'vrm' || child.piece.terms.change === 'no') return;
+    const before = child.piece;
+    childStatus(`${child.name}を軽くしています…`);
+    try {
+      const piece = await lightened(before, (n, all) => childStatus(`${child.name}を軽くしています…（絵 ${n}／${all}）`));
+      if (mine !== epoch || !doc.children.includes(child) || child.piece !== before) return;
+      if (!piece) {
+        childStatus(`${child.name}は、これ以上は軽くなりませんでした。`);
+        return;
+      }
+      await tryOut(child, replacePiece(doc, child, piece), () => mine === epoch);
+      if (mine !== epoch) return;
+      const size = (one) => (one.blob.size / 1048576).toFixed(1);
+      if (child.piece === piece) childStatus(`${child.name}を軽くしました（${size(before)}MB → ${size(piece)}MB）。`);
+      else childStatus(`${child.name}の軽くした写しは、うまく立てませんでした。元の VRM に戻してあります。`, true);
+    } catch (err) {
+      if (mine !== epoch) return;
+      if (!(err instanceof Refusal)) console.error(err);
+      childStatus(err instanceof Refusal ? err.message : 'この VRM は軽くできませんでした。このままで使えます。', true);
+    }
+  });
+  return queue;
+}
+
+const HEAVY = 60 * 1024 * 1024; // 子のファイルがこれを超えたら、一言添える
+/** VRM は、人数が増えると重くなる。書き出す前に分かるように */
+function drawWeight() {
+  const total = doc.children.reduce((n, { piece }) => n + piece.blob.size, 0);
+  $('weight').hidden = kindOf(doc) !== 'vrm';
+  $('weight').textContent = `VRM は、合わせて ${Math.round(total / 1048576)}MB です。${total > HEAVY ? `重めなので、上げるのに時間が掛かり、スマホでは書きかけを保存しきれないこともあります。${doc.children.some(({ piece }) => !piece.light && piece.terms?.change !== 'no') ? 'それぞれの子の「重さ」から、軽くできます。' : '控えも書き出しておいてください。'}` : ''}窓を見る人には、場面に出る子の分だけが届きます。`;
 }
 
 function weigh(more) {
@@ -399,14 +438,14 @@ async function admit(files, { facesOf, instead }, current) {
 
   // 絵が何枚か来たら、同じ子の表情違い。VRM は一つが一人
   const newcomers = kind === 'png' ? 1 : pieces.length;
-  if (doc.children.length + newcomers > LIMITS.children) {
-    throw new Refusal(`窓に立てるのは、${LIMITS.children}人までです。${doc.children.length ? 'だれかを外してから、落としてください。' : ''}`);
+  if (doc.children.length + newcomers > CHILDREN[kind]) {
+    throw new Refusal(`迎えられるのは、${kind === 'vrm' ? 'VRM の子は' : '立ち絵の子は'}${CHILDREN[kind]}人までです。${doc.children.length ? 'だれかを外してから、落としてください。' : ''}`);
   }
   if (kind === 'png') {
     if (pieces.length - 1 > LIMITS.faces) throw new Refusal(`表情の絵は、一人に${LIMITS.faces}枚までです。`);
     const child = addChild(doc, pieces[0]);
     childStatus(`${child.name}が立ちました。`);
-    settle();
+    settle({ look: { child, face: child.faces[0] } });
     if (pieces.length > 1) {
       openFold(`${child.id}:表情`);
       await admitFaces(child, pieces.slice(1), current);
@@ -426,7 +465,7 @@ async function admit(files, { facesOf, instead }, current) {
 async function tryOut(child, revert, current) {
   release();
   trial = { child, revert };
-  settle();
+  settle({ look: { child, face: child.faces[0] } }); // 大勢の時も、確かめる子は必ず立たせる
   while (trial?.child === child && current()) await new Promise((resolve) => setTimeout(resolve, 50));
 }
 

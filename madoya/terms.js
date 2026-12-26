@@ -79,7 +79,7 @@ function readNew(meta) {
   };
 }
 
-/** { name, rows: [[見出し, 中身]], warnings: [文] } */
+/** { name, rows: [[見出し, 中身]], warnings: [文], change: 'no' | 'keep' | 'ok' | 'unsaid' }  change: 改変してよいか（keep は、変えた物を配るのはだめ） */
 export function readTerms(json) {
   const latest = json.extensions.VRMC_vrm;
   const meta = (latest ?? json.extensions.VRM).meta;
@@ -93,5 +93,6 @@ export function readTerms(json) {
   if (said.改変 === 'だめ') {
     warnings.push('この子には「改変禁止」と書かれています。窓には、VRM を書き換えずにそのまま入れます。');
   }
-  return { ...terms, rows: terms.rows.filter(([, value]) => value), warnings };
+  const change = { だめ: 'no', よい: 'ok', 'よい（変えた物を配るのはだめ）': 'keep', 'よい（変えた物を配るのもよい）': 'ok' }[said.改変] ?? 'unsaid';
+  return { ...terms, change, rows: terms.rows.filter(([, value]) => value), warnings };
 }

@@ -3,10 +3,12 @@
  *
  * 種類は名前ではなく中身で見分ける。駄目な時は Refusal（その場で見せる一言）を投げる。
  * 返す物: { id, kind: 'vrm' | 'png', blob, ext, name: 仮の名前, notes,
- *           VRM だけ: terms, faces: [{ key, name }]、絵だけ: width, height, margin, area, look }
+ *           VRM だけ: terms, light, faces: [{ key, name }]、絵だけ: width, height, margin, area, look }
  */
 
 import { readTerms } from './terms.js';
+import { imagesToWebp, slimVrm } from './slim.js';
+import { shrinkThumbnail, toWebp } from './slim-pictures.js';
 
 export class Refusal extends Error {}
 
@@ -81,8 +83,22 @@ function readVRM(bytes, fileName) {
     name: terms.name || fileName,
     notes: [],
     terms,
+    light: json.extensionsUsed?.includes?.('EXT_texture_webp') ?? false, // もう軽くしてある
     faces: readFaces(json.extensions),
   };
+}
+
+/** VRM を軽くした写しを作る。元の素材はそのまま。もう軽くならないなら null */
+export async function lightened({ blob, name }, onStep) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let made;
+  try {
+    made = await imagesToWebp(await slimVrm(bytes, shrinkThumbnail), (images) => toWebp(images, onStep));
+  } catch (err) {
+    console.warn('軽くできません', err);
+    throw new Refusal('この VRM は、軽くできない作りのようです。このままで使えます。');
+  }
+  return made.length < bytes.length * 0.95 ? readPiece(new File([made], `${name}.vrm`)) : null;
 }
 
 const FACES = { happy: '喜び', angry: '怒り', sad: '悲しみ', relaxed: 'くつろぎ', surprised: '驚き' };
