@@ -21,12 +21,15 @@ const MOVE_SECONDS = 0.75;
 const AROUND = 0.5; // 体をよけて回る時に、腕を外へ開く角度（ラジアン）
 const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
 const JOINTS = ['Proximal', 'Intermediate', 'Distal'];
+const JOINTS_OF_THUMB = ['Proximal', 'Distal'];
 
 /**
  * 手のしぐさ。fingers: 手首から指先への向き。palm: 手のひらの向き。elbow: 肘を逃がす向き。
  * at: 触れる所（measure の答えの名前）。無ければ upper・lower（上腕・前腕の向き）で形だけを作る。
  * around: 移る途中、腕を外へ開いて、体をよけて回る。
- * curl: 指の曲げ（人差し指から小指へ）。reach: 触れる点が、手首から指の付け根までの何倍の所に来るか。
+ * curl: 指の曲げ（人差し指から小指へ）。joints: 根元・真ん中・先の節を、それぞれ何割曲げるか（真ん中と先を深く折ると、内側の輪郭線が黒い点になってのぞく）。reach: 触れる点が、手首から指の付け根までの何倍の所に来るか（'tip' なら中指の先、'index' なら人差し指の先）。
+ * thick: 触れる所から手のひらまでの厚み。edge: 手のひらではなく、親指の側を触れる所へ向ける時の厚み。
+ * ahead: 触れる所より、どれだけ前か。どれも、手首から指の付け根までの何倍か。thumb: 親指を握り込む角度。
  */
 const HANDS = {
   wave: {
@@ -54,6 +57,36 @@ const HANDS = {
     fingers: [-0.55, 0.8, 0.1], palm: [-0.25, -0.1, -1],
     curl: [0.45, 0.95, 1.05, 1.1], reach: 1.15,
   },
+  // 開いた手で、口を隠す
+  mouth: {
+    at: 'mouth', elbow: [0.45, -1, 0.3],
+    fingers: [-0.72, 0.62, 0.05], palm: [-0.15, 0, -1],
+    curl: [0.12, 0.14, 0.2, 0.28], reach: 1.6, ahead: 0.12, thumb: 0.45,
+  },
+  // 軽く握った手の、親指の側を口へ
+  cough: {
+    at: 'mouth', elbow: [0.6, -1, 0.3],
+    fingers: [-0.7, 0.7, 0.1], palm: [-0.6, -0.7, -0.25],
+    curl: [1.35, 1.45, 1.5, 1.5], joints: [1, 0.6, 0.45], reach: 1.1, thick: 0.25, edge: 0.4, ahead: 0.1, thumb: 0.5,
+  },
+  // 顔の前で、もう片方の手と指先を合わせる
+  tips: {
+    at: 'mouth', elbow: [0.8, -1, 0.1],
+    fingers: [-0.5, 0.85, 0.1], palm: [-0.85, -0.5, 0],
+    curl: [0.1, 0.1, 0.1, 0.12], reach: 'tip', thick: 0.04, ahead: 0.7,
+  },
+  // 伸ばした人差し指の先を、頬にちょんと当てる
+  poke: {
+    at: 'cheek', elbow: [0.5, -1, 0.35],
+    fingers: [-0.3, 0.85, -0.3], palm: [-0.75, -0.1, -0.6],
+    curl: [0.06, 1.15, 1.3, 1.35], joints: [1, 0.6, 0.45], reach: 'index', thick: 0.08, thumb: 0.45,
+  },
+  // 胸の前で、もう片方の手と打ち合わせる
+  clap: {
+    at: 'chest', elbow: [0.8, -1, -0.1],
+    fingers: [0, 0.8, 0.6], palm: [-1, 0, 0],
+    curl: [0.06, 0.06, 0.08, 0.12], reach: 1, thick: 0.2, ahead: 1.3, clap: true,
+  },
   // 頬や顎に当てた腕の、肘の下に添える
   support: {
     at: 'belly', elbow: [1, -0.7, 0.1],
@@ -69,6 +102,11 @@ const POSES = {
   hip: { left: 'hip', wide: true },
   behind: { left: 'behind', right: 'behind' },
   cheek: { right: 'cheek', body: { neck: [0, 0, 0.03], head: [0.03, 0, 0.06] } },
+  mouth: { right: 'mouth', body: { head: [0.02, 0, 0.03] } },
+  cough: { right: 'cough', body: { neck: [0.05, 0, 0], head: [0.08, 0, 0] } },
+  fingertips: { left: 'tips', right: 'tips', body: { head: [0.03, 0, 0.04] } },
+  tilt: { right: 'poke', body: { neck: [0, 0, 0.1], head: [0, 0.04, 0.2] } },
+  clap: { left: 'clap', right: 'clap', body: { head: [0.03, 0, 0.03] } },
   think: { right: 'chin', left: 'support', body: { neck: [0.03, 0, 0], head: [0.05, 0.03, 0.05] } },
 };
 
@@ -89,6 +127,13 @@ function shapeOf(name, position) {
 
 const smooth = (t) => t * t * (3 - 2 * t);
 
+/** 拍手の手の開き（0 で打ち合わさる、1 でいちばん開く）。三秒ほど叩いては、少し開いたまま休む */
+function clapping(time) {
+  const beat = time % 5 - 0.6; // 腕が上がりきる頃に叩き始める
+  const strength = smooth(THREE.MathUtils.clamp(Math.min(beat / 0.3, (3 - beat) / 0.4), 0, 1));
+  return THREE.MathUtils.lerp(0.35, Math.abs(Math.sin(beat * Math.PI * 3)), strength);
+}
+
 /** 立ち姿の角度を付け終えた後（腕を開くのも済んだ後）に作る。usualPose: その子の、ふだんのポーズ */
 export function createHands(vrm, usualPose = DOWN) {
   const known = (name) => name === DOWN || Object.hasOwn(POSES, name);
@@ -104,22 +149,38 @@ export function createHands(vrm, usualPose = DOWN) {
   const turnV = (v) => v.set(v.x * facing, v.y, v.z * facing);
   const turnQ = (q) => q.set(q.x * facing, q.y, q.z * facing, q.w);
 
+  /** 手首から中指の先まで。先の節には骨の終わりが無いので、一つ手前と同じくらいと見る */
+  function tipOf(side) {
+    const [a, b, c] = JOINTS.map((joint) => node(`${side}Middle${joint}`)?.position.length() ?? 0);
+    return a && b && c ? a + b + c * 1.9 : 0;
+  }
+
+  /** 手首から見た、人差し指の先。along: 指の向きへ、aside: 親指の側へ */
+  function indexOf(side) {
+    const [a, b, c] = JOINTS.map((joint) => node(`${side}Index${joint}`)?.position);
+    return a && b && c ? { along: Math.abs(a.x) + b.length() + c.length() * 1.9, aside: Math.abs(a.z) } : null;
+  }
+
   const arms = {};
   for (const side of ['left', 'right']) {
     const bones = { upper: node(`${side}UpperArm`), lower: node(`${side}LowerArm`), hand: node(`${side}Hand`) };
     const knuckle = node(`${side}MiddleProximal`);
     if (!bones.upper || !bones.lower || !bones.hand) continue;
-    const fingers = FINGERS.flatMap((finger, i) => JOINTS.map((joint) => ({ node: node(`${side}${finger}${joint}`), i })))
+    const fingers = FINGERS.flatMap((finger, i) => JOINTS.map((joint, j) => ({ node: node(`${side}${finger}${joint}`), i, j })))
       .filter((f) => f.node);
-    const all = [...Object.values(bones), ...fingers.map((f) => f.node)];
+    const thumbs = JOINTS_OF_THUMB.map((joint) => node(`${side}Thumb${joint}`)).filter(Boolean);
+    const all = [...Object.values(bones), ...fingers.map((f) => f.node), ...thumbs];
     const upperLength = bones.lower.position.length();
     arms[side] = {
       ...bones,
       fingers,
+      thumbs,
       all,
       out: side === 'left' ? 1 : -1, // 体の外側は +X か -X か
       lengths: [upperLength, bones.hand.position.length()],
       palmLength: knuckle ? knuckle.position.length() : upperLength * 0.35,
+      tipLength: tipOf(side) || upperLength * 0.68,
+      index: indexOf(side) ?? { along: upperLength * 0.65, aside: upperLength * 0.08 },
       hanging: all.map((bone) => bone.quaternion.clone()),
       from: all.map((bone) => bone.quaternion.clone()),
       goal: all.map((bone) => bone.quaternion.clone()),
@@ -169,10 +230,19 @@ export function createHands(vrm, usualPose = DOWN) {
       if (!place) return false;
       const anchor = frameOf(node(place.bone));
       const contact = place.point.clone().applyQuaternion(anchor.q).add(anchor.p);
+      const open = g.clap ? clapping(time) : 0;
+      fingers.applyAxisAngle(new THREE.Vector3(0, 0, 1), -open * 0.25 * arm.out);
       palm.addScaledVector(fingers, -palm.dot(fingers)).normalize();
-      const thick = arm.palmLength * 0.22;
-      const wrist = contact.addScaledVector(fingers, -arm.palmLength * g.reach)
-        .addScaledVector(palm, g.backhand ? thick : -thick);
+      const thick = arm.palmLength * (g.thick ?? 0.22);
+      const thumbward = new THREE.Vector3().crossVectors(palm, fingers).multiplyScalar(arm.out);
+      const front = new THREE.Vector3(0, 0, 1).applyQuaternion(anchor.q);
+      const reach = { tip: arm.tipLength, index: arm.index.along }[g.reach] ?? arm.palmLength * g.reach;
+      const edge = g.reach === 'index' ? arm.index.aside : arm.palmLength * (g.edge ?? 0);
+      const wrist = contact.addScaledVector(fingers, -reach)
+        .addScaledVector(palm, g.backhand ? thick : -thick)
+        .addScaledVector(thumbward, -edge)
+        .addScaledVector(front, arm.palmLength * (g.ahead ?? 0));
+      wrist.x += open * arm.palmLength * 0.75 * arm.out;
       [U, L] = bend(shoulder.p, wrist, arm.lengths, vec(g.elbow));
     } else {
       U = vec(g.upper);
@@ -206,8 +276,13 @@ export function createHands(vrm, usualPose = DOWN) {
     arm.goal[1].copy(turnQ(upperQ.clone().invert().multiply(lowerQ)));
     arm.goal[2].copy(turnQ(lowerQ.clone().invert().multiply(handQ)));
     arm.fingers.forEach((f, k) => {
-      const curl = g.curl[f.i];
+      const curl = g.curl[f.i] * (g.joints?.[f.j] ?? 1);
       arm.goal[3 + k].copy(turnQ(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -curl * arm.out)));
+    });
+    arm.thumbs.forEach((_, k) => {
+      const i = 3 + arm.fingers.length + k;
+      arm.goal[i].copy(arm.hanging[i]);
+      if (g.thumb) arm.goal[i].premultiply(turnQ(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), g.thumb * arm.out)));
     });
     return true;
   }
@@ -298,7 +373,7 @@ function between(x0, y0, x1, y1) {
 
 // ===== 触れる所を量る =====
 
-/** いまの姿勢で、腰の横・腰の後ろ・お腹・頬・顎の表面を探す */
+/** いまの姿勢で、腰の横・腰の後ろ・お腹・胸・頬・顎・口の表面を探す */
 function measure(vrm, turnV, frameOf) {
   const h = vrm.humanoid;
   h.update();
@@ -331,6 +406,16 @@ function measure(vrm, turnV, frameOf) {
     put(`belly${side}`, 'spine', torso, v(tall * -0.1, mid, 1), v(tall * -0.1, mid, spine.z));
   }
 
+  const chest = ['upperChest', 'chest', 'spine'].find(at);
+  for (const side of ['Left', 'Right']) {
+    const y = hips.y + tall * 0.7;
+    // 真ん中は面の継ぎ目で、すり抜けることがある。わずかに横を量って、真ん中へ戻す
+    const beside = hips.x + tall * 0.02;
+    put(`chest${side}`, chest, torso, new THREE.Vector3(beside, y, 1), new THREE.Vector3(beside, y, spine.z));
+    places[`chest${side}`] ??= { bone: chest, point: new THREE.Vector3(hips.x, y, spine.z + tall * 0.3) };
+    places[`chest${side}`].point.setX(hips.x);
+  }
+
   const chin = findChin(face, head);
   if (chin) {
     const size = chin.z - head.z; // 首の付け根から顎先までの奥行き
@@ -339,9 +424,31 @@ function measure(vrm, turnV, frameOf) {
       const y = chin.y + size * 0.26;
       const middle = new THREE.Vector3(head.x, y, head.z + size * 0.35);
       put(`cheek${side}`, 'head', face, new THREE.Vector3(head.x + out, y, middle.z + 0.55), middle);
+      const lips = mouthHeight(vrm, turnV) ?? chin.y + size * 0.2;
+      put(`mouth${side}`, 'head', face, new THREE.Vector3(head.x, lips, 1), new THREE.Vector3(head.x, lips, head.z));
     }
   }
   return places;
+}
+
+/** 口の高さ。「あ」の口にした時に動く所の、真ん中 */
+function mouthHeight(vrm, turnV) {
+  const toBody = vrm.scene.matrixWorld.clone().invert();
+  const move = new THREE.Vector3();
+  let [sum, total] = [0, 0];
+  for (const { primitives, index } of vrm.expressionManager?.getExpression('aa')?.binds ?? []) {
+    for (const mesh of primitives ?? []) {
+      const morph = mesh.geometry.morphAttributes.position?.[index];
+      if (!morph) continue;
+      for (let i = 0; i < morph.count; i++) {
+        const weight = move.fromBufferAttribute(morph, i).lengthSq();
+        if (weight < 1e-8) continue;
+        sum += weight * turnV(mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld).applyMatrix4(toBody)).y;
+        total += weight;
+      }
+    }
+  }
+  return total ? sum / total : null;
 }
 
 /** 顔の正面を上から下へなぞり、奥へ引っ込む手前を顎とみなす */
@@ -368,6 +475,10 @@ function surfaces(vrm, turnV) {
     trunk.add(bone);
     bone.children.forEach(walk);
   })(raw('hips'));
+  // 胸の前の服は、胸だけを揺らす骨に付いていることが多い
+  for (const bone of [...trunk]) {
+    for (const child of bone.children) if (/bust|breast/i.test(child.name)) child.traverse((b) => trunk.add(b));
+  }
 
   // 顔は、表情で動く部品。見つからなければ頭の骨に付いた面
   const faceMeshes = new Set();

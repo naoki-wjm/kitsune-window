@@ -79,6 +79,11 @@ const POSES = {
   '手を後ろに': 'behind',
   '頬に手': 'cheek',
   '考える': 'think',
+  '口に手': 'mouth',
+  '咳払い': 'cough',
+  '指先を合わせる': 'fingertips',
+  '首傾げ': 'tilt',
+  '拍手': 'clap',
 };
 
 /** 向きの欄を読む。{ base, pose, unknown } */

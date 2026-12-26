@@ -25,8 +25,10 @@ export const DIRECTIONS = { center: '正面', left: '左', right: '右' };
 /** ポーズ。窓が台本を読む時の表を、逆に引く */
 export const POSES = Object.fromEntries(Object.entries(globalThis.kitsuneTalks.poses).map(([name, id]) => [id, name]));
 export const USUAL_POSE = 'usual';
-/** ふだんのポーズに選べる物。手を振り続ける子にはしない */
-export const USUAL_POSES = Object.fromEntries(Object.entries(POSES).filter(([id]) => id !== USUAL_POSE && id !== 'wave'));
+/** 台詞の時だけのポーズ。ずっと手を振ったり、咳払いしたりする子にはしない */
+const MOMENTARY = new Set(['wave', 'mouth', 'cough', 'fingertips', 'tilt', 'clap']);
+/** ふだんのポーズに選べる物 */
+export const USUAL_POSES = Object.fromEntries(Object.entries(POSES).filter(([id]) => id !== USUAL_POSE && !MOMENTARY.has(id)));
 const DOWN = 'down';
 export const canPose = (child) => child.piece.kind === 'vrm';
 export const SLOTS = {
